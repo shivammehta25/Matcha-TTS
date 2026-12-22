@@ -169,10 +169,22 @@ def create_demo():
     Code is available in our [GitHub repository](https://github.com/shivammehta25/Matcha-TTS), along with pre-trained models.
     ### [▶ Watch the Matcha-TTS video on YouTube](https://www.youtube.com/watch?v=xmvJkz3bqw0)
 
-    Cached examples are available at the bottom of the page.
+    Examples are available at the bottom of the page.
     """
 
-    theme = gr.themes.Soft(primary_hue="indigo", neutral_hue="slate")
+    # Soft's default font is Montserrat, a wide geometric display face that
+    # reads poorly for UI text at small sizes. Use Inter instead; the
+    # system fallbacks keep the app readable if Google Fonts is unreachable.
+    theme = gr.themes.Soft(
+        primary_hue="indigo",
+        neutral_hue="slate",
+        font=(
+            gr.themes.GoogleFont("Inter", weights=(400, 500, 600, 700)),
+            "ui-sans-serif",
+            "system-ui",
+            "sans-serif",
+        ),
+    )
     css = """
     :root {
         --body-background-fill: #f8fafc;
@@ -207,19 +219,23 @@ def create_demo():
     .matcha-hero-icon { font-size: 42px; }
     .matcha-hero h1 { color: var(--matcha-hero-title); margin: 0 0 6px; }
     .matcha-hero p { color: var(--matcha-hero-text); margin: 0; }
-    .matcha-main-grid { flex-direction: column; gap: 16px; }
-    .matcha-input-column, .matcha-output-column { width: 100%; min-width: 0; }
-    .matcha-output-grid { flex-direction: column; gap: 12px; }
+    .matcha-main-grid { flex-direction: row; gap: 16px; align-items: flex-start; }
+    .matcha-input-column, .matcha-output-column { min-width: 0; }
+    .matcha-input-column { flex: 7 1 0; }
+    .matcha-output-column { flex: 5 1 0; }
+    .matcha-output-grid { flex-direction: column; gap: 12px; align-items: stretch; }
     .matcha-panel {
         background: var(--matcha-panel-bg);
         border: 1px solid var(--matcha-panel-border);
         border-radius: 18px;
+        padding: 12px 16px 16px;
     }
     .matcha-panel .styler { background: transparent; }
     .matcha-generate { width: 100%; margin-top: 12px; }
     .matcha-about-grid { align-items: flex-start; gap: 20px; }
     .matcha-about-info, .matcha-about-preview { min-width: 0; }
     .matcha-about-preview { display: flex; justify-content: center; }
+    .matcha-about-preview .matcha-video { flex: 0 0 auto; }
     .matcha-video {
         position: relative;
         width: 100%;
@@ -248,7 +264,9 @@ def create_demo():
         border-radius: 12px;
         background: transparent;
     }
-    @media (max-width: 800px) {
+    @media (max-width: 900px) {
+        .matcha-main-grid { flex-direction: column; }
+        .matcha-input-column, .matcha-output-column { flex: 1 1 auto; width: 100%; }
         .matcha-about-grid { flex-direction: column; }
         .matcha-about-info, .matcha-about-preview { width: 100%; }
     }
@@ -303,6 +321,15 @@ def create_demo():
                         </div>
                         """
                     )
+                    gr.Markdown(
+                        """
+                        ### Resources
+
+                        * [Demo page](https://shivammehta25.github.io/Matcha-TTS)
+                        * [arXiv preprint](https://arxiv.org/abs/2309.03199)
+                        * [GitHub repository](https://github.com/shivammehta25/Matcha-TTS)
+                        """
+                    )
 
         radio_options = list(RADIO_OPTIONS.keys())
         with gr.Row(elem_classes=["matcha-main-grid"]):
@@ -330,7 +357,7 @@ def create_demo():
                         label="Speaker ID",
                         interactive=True,
                     )
-                    with gr.Accordion("Generation settings", open=False):
+                    with gr.Accordion("Generation settings", open=True):
                         with gr.Column():
                             n_timesteps = gr.Slider(
                                 label="Number of ODE steps",
@@ -362,13 +389,20 @@ def create_demo():
             with gr.Column(scale=5, elem_classes=["matcha-output-column"]):
                 with gr.Group(elem_classes=["matcha-panel", "matcha-output"], visible=False) as output_group:
                     gr.Markdown("## Output")
-                    phonetised_text = gr.Textbox(interactive=False, label="Phonetised text")
+                    phonetised_text = gr.Textbox(
+                        interactive=False, label="Phonetised text", lines=1, max_lines=4
+                    )
                     with gr.Row(elem_classes=["matcha-output-grid"]):
-                        audio = gr.Audio(interactive=False, label="Audio")
-                        mel_spectrogram = gr.Image(interactive=False, label="mel spectrogram", height=240)
+                        audio = gr.Audio(interactive=False, label="Audio", scale=1)
+                        mel_spectrogram = gr.Image(
+                            interactive=False, label="mel spectrogram", height=240, scale=1
+                        )
 
-        with gr.Accordion("Examples", open=False, elem_classes=["matcha-panel"]):
-            gr.Markdown("Select an example to load its text and settings.")
+        with gr.Accordion("Examples", open=True, elem_classes=["matcha-panel"]):
+            gr.Markdown(
+                "Click an example to synthesise it with these settings. "
+                "The first click for a voice model loads that model."
+            )
             with gr.Row(visible=False) as example_row_lj_speech:
                 gr.Examples(
                     examples=[

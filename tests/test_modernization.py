@@ -105,3 +105,31 @@ def test_demo_constructs_without_loading_models(monkeypatch, tmp_path):
 
     assert demo is not None
     assert not app.MODEL_MANAGER._cache
+
+
+def test_demo_layout_keeps_input_and_output_side_by_side(monkeypatch, tmp_path):
+    """Regression test: the main/output grids must be rows on desktop.
+
+    They previously forced ``flex-direction: column`` at every viewport,
+    stacking the input and output panels full-width despite the 7/5
+    column scales. Columns are only allowed inside the narrow-viewport
+    media query.
+    """
+    monkeypatch.setenv("MATCHA_HOME", str(tmp_path))
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+    from matcha import app
+
+    demo = app.create_demo()
+    base_css = demo.config["css"].split("@media (max-width", 1)[0]
+
+    assert ".matcha-main-grid { flex-direction: row" in base_css
+    # The audio and mel spectrogram stack inside the narrower output column.
+    assert ".matcha-output-grid { flex-direction: column" in base_css
+    assert ".matcha-main-grid { flex-direction: column" not in base_css
+
+    accordions = {
+        c["props"].get("label"): c["props"].get("open")
+        for c in demo.config["components"]
+        if c.get("type") == "accordion"
+    }
+    assert accordions == {"Generation settings": True, "Examples": True}
