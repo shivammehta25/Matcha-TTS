@@ -1,14 +1,3 @@
-"""Reproducible Matcha-TTS synthesis benchmark.
-
-Run from the repository root, for example:
-    .venv/bin/python benchmarks/benchmark_synthesis.py \
-        --checkpoint .cache/matcha_ljspeech.ckpt \
-        --vocoder .cache/hifigan_T2_v1 \
-        --device cuda --output logs/benchmark_baseline_gpu.json
-
-The output file is never overwritten implicitly. Use a new path for each run.
-"""
-
 import argparse
 import hashlib
 import json
@@ -29,7 +18,7 @@ HOP_LENGTH = 256
 
 
 def parse_args():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description="Reproducible Matcha-TTS synthesis benchmark.")
     parser.add_argument("--checkpoint", default=".cache/matcha_ljspeech.ckpt")
     parser.add_argument("--vocoder", default=".cache/hifigan_T2_v1")
     parser.add_argument("--device", choices=("auto", "cpu", "cuda"), default="auto")
@@ -114,7 +103,6 @@ def main():
     vocoder, denoiser = load_vocoder("hifigan_T2_v1", args.vocoder, device)
     processed = process_text(1, args.text, device)
 
-    # Warm up kernels and the vocoder before collecting measurements.
     run_once(model, vocoder, denoiser, processed, device, args)
     runs = [
         run_once(model, vocoder, denoiser, processed, device, args)

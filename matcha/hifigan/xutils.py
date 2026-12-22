@@ -37,7 +37,7 @@ def apply_weight_norm(m):
 
 
 def remove_weight_norm(module, name="weight"):
-    """Remove either legacy or parametrized weight normalization."""
+    """Remove weight normalization from a module."""
     if hasattr(module, "parametrizations") and name in module.parametrizations:
         remove_parametrizations(module, name)
     else:
@@ -45,7 +45,7 @@ def remove_weight_norm(module, name="weight"):
 
 
 def convert_legacy_norm_state_dict(state_dict):
-    """Convert old HiFiGAN normalization keys to parametrization keys."""
+    """Convert normalization keys in a state dictionary."""
     converted = {}
     for key, value in state_dict.items():
         if key.endswith("weight_g"):

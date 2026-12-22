@@ -1,5 +1,3 @@
-"""Hugging Face Spaces entry point for Matcha-TTS."""
-
 from matcha.app import main
 
 

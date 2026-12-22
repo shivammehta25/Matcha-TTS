@@ -86,7 +86,6 @@ def assert_required_models_available(args):
 def load_hifigan(checkpoint_path, device):
     h = AttrDict(v1)
     hifigan = HiFiGAN(h).to(device)
-    # Only load trusted model artifacts; explicit weights_only supports newer PyTorch.
     checkpoint = torch.load(checkpoint_path, map_location=device, weights_only=False)
     generator_state = convert_legacy_norm_state_dict(checkpoint["generator"])
     hifigan.load_state_dict(generator_state)
@@ -111,10 +110,10 @@ def load_vocoder(vocoder_name, checkpoint_path, device):
 
 
 def load_matcha(model_name, checkpoint_path, device):
+    """Load a trusted Matcha checkpoint."""
     print(f"[!] Loading {model_name}!")
     load_kwargs = {"map_location": device}
     if "weights_only" in inspect.signature(MatchaTTS.load_from_checkpoint).parameters:
-        # Matcha checkpoints contain OmegaConf objects; only load trusted files.
         load_kwargs["weights_only"] = False
     model = MatchaTTS.load_from_checkpoint(checkpoint_path, **load_kwargs)
     _ = model.eval()
