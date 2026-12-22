@@ -19,8 +19,8 @@ HOP_LENGTH = 256
 
 def parse_args():
     parser = argparse.ArgumentParser(description="Reproducible Matcha-TTS synthesis benchmark.")
-    parser.add_argument("--checkpoint", default=".cache/matcha_ljspeech.ckpt")
-    parser.add_argument("--vocoder", default=".cache/hifigan_T2_v1")
+    parser.add_argument("--checkpoint", default=".cache/matcha_tts/matcha_ljspeech.ckpt")
+    parser.add_argument("--vocoder", default=".cache/matcha_tts/hifigan_T2_v1")
     parser.add_argument("--device", choices=("auto", "cpu", "cuda"), default="auto")
     parser.add_argument("--text", default="Matcha T T S is fast.")
     parser.add_argument("--steps", type=int, default=10)
