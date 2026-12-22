@@ -37,7 +37,6 @@ def VOCODER_LOC(x):
     return LOCATION / f"{x}"
 
 
-LOGO_URL = "https://shivammehta25.github.io/Matcha-TTS/images/logo.png"
 RADIO_OPTIONS = {
     "Multi Speaker (VCTK)": {
         "model": "matcha_vctk",
@@ -173,76 +172,109 @@ def create_demo():
     Cached examples are available at the bottom of the page.
     """
 
-    with gr.Blocks(title="🍵 Matcha-TTS: A fast TTS architecture with conditional flow matching") as demo:
+    theme = gr.themes.Soft(primary_hue="orange", neutral_hue="stone")
+    css = """
+    .matcha-hero {
+        display: flex;
+        align-items: center;
+        gap: 16px;
+        padding: 24px;
+        margin-bottom: 16px;
+        border: 1px solid #fed7aa;
+        border-radius: 20px;
+        background: linear-gradient(135deg, #fff7ed, #ecfdf5);
+    }
+    .matcha-hero-icon { font-size: 42px; }
+    .matcha-hero h1 { color: #9a3412; margin: 0 0 6px; }
+    .matcha-hero p { color: #57534e; margin: 0; }
+    .matcha-panel { border-radius: 16px; }
+    .matcha-generate { width: 100%; margin-top: 12px; }
+    .matcha-output { min-height: 320px; }
+    """
+
+    with gr.Blocks(title="🍵 Matcha-TTS", theme=theme, css=css) as demo:
         processed_text = gr.State(value=None)
         processed_text_len = gr.State(value=None)
 
-        with gr.Group():
-            with gr.Row():
-                with gr.Column(scale=3):
-                    gr.Markdown(description)
-                with gr.Column():
-                    gr.Image(LOGO_URL, label="Matcha-TTS logo", height=50, width=50, scale=1, show_label=False)
-                    html = '<br><iframe width="560" height="315" src="https://www.youtube.com/embed/xmvJkz3bqw0?si=jN7ILyDsbPwJCGoa" title="YouTube video player" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen></iframe>'
-                    gr.HTML(html)
+        gr.HTML(
+            """
+            <div class="matcha-hero">
+                <div class="matcha-hero-icon">🍵</div>
+                <div>
+                    <h1>Matcha-TTS</h1>
+                    <p>Fast, natural speech synthesis with conditional flow matching.</p>
+                </div>
+            </div>
+            """
+        )
+        with gr.Accordion("About Matcha-TTS", open=False, elem_classes=["matcha-panel"]):
+            gr.Markdown(description)
 
-        with gr.Group():
-            radio_options = list(RADIO_OPTIONS.keys())
-            model_type = gr.Radio(
-                radio_options, value=radio_options[0], label="Choose a Model", interactive=True, container=False
-            )
+        radio_options = list(RADIO_OPTIONS.keys())
+        with gr.Row():
+            with gr.Column(scale=7):
+                with gr.Group(elem_classes=["matcha-panel"]):
+                    gr.Markdown("## Create speech")
+                    text = gr.Textbox(
+                        value="",
+                        lines=4,
+                        label="Text to synthesise",
+                        placeholder="Type or paste text here...",
+                    )
+                    model_type = gr.Radio(
+                        radio_options,
+                        value=radio_options[0],
+                        label="Voice model",
+                        interactive=True,
+                        container=False,
+                    )
+                    spk_slider = gr.Slider(
+                        minimum=0,
+                        maximum=107,
+                        step=1,
+                        value=args.spk,
+                        label="Speaker ID",
+                        interactive=True,
+                    )
+                    with gr.Accordion("Generation settings", open=True):
+                        with gr.Column():
+                            n_timesteps = gr.Slider(
+                                label="Number of ODE steps",
+                                minimum=1,
+                                maximum=100,
+                                step=1,
+                                value=10,
+                                interactive=True,
+                            )
+                            length_scale = gr.Slider(
+                                label="Length scale (Speaking rate)",
+                                minimum=0.5,
+                                maximum=1.5,
+                                step=0.05,
+                                value=1.0,
+                                interactive=True,
+                            )
+                            mel_temp = gr.Slider(
+                                label="Sampling temperature",
+                                minimum=0.00,
+                                maximum=2.001,
+                                step=0.16675,
+                                value=0.667,
+                                interactive=True,
+                            )
+                    synth_btn = gr.Button(
+                        "Synthesise", variant="primary", size="lg", elem_classes=["matcha-generate"]
+                    )
+            with gr.Column(scale=5):
+                with gr.Group(elem_classes=["matcha-panel", "matcha-output"]):
+                    gr.Markdown("## Output")
+                    phonetised_text = gr.Textbox(interactive=False, label="Phonetised text")
+                    with gr.Row():
+                        mel_spectrogram = gr.Image(interactive=False, label="mel spectrogram")
+                        audio = gr.Audio(interactive=False, label="Audio")
 
-            with gr.Row():
-                gr.Markdown("# Text Input")
-            with gr.Row():
-                text = gr.Textbox(value="", lines=2, label="Text to synthesise", scale=3)
-                spk_slider = gr.Slider(
-                    minimum=0, maximum=107, step=1, value=args.spk, label="Speaker ID", interactive=True, scale=1
-                )
-
-            with gr.Row():
-                gr.Markdown("### Hyper parameters")
-            with gr.Row():
-                n_timesteps = gr.Slider(
-                    label="Number of ODE steps",
-                    minimum=1,
-                    maximum=100,
-                    step=1,
-                    value=10,
-                    interactive=True,
-                )
-                length_scale = gr.Slider(
-                    label="Length scale (Speaking rate)",
-                    minimum=0.5,
-                    maximum=1.5,
-                    step=0.05,
-                    value=1.0,
-                    interactive=True,
-                )
-                mel_temp = gr.Slider(
-                    label="Sampling temperature",
-                    minimum=0.00,
-                    maximum=2.001,
-                    step=0.16675,
-                    value=0.667,
-                    interactive=True,
-                )
-
-                synth_btn = gr.Button("Synthesise")
-
-        with gr.Group():
-            with gr.Row():
-                gr.Markdown("### Phonetised text")
-                phonetised_text = gr.Textbox(interactive=False, scale=10, label="Phonetised text")
-
-        with gr.Group():
-            with gr.Row():
-                mel_spectrogram = gr.Image(interactive=False, label="mel spectrogram")
-
-                # with gr.Row():
-                audio = gr.Audio(interactive=False, label="Audio")
-
-        with gr.Row(visible=False) as example_row_lj_speech:
+        gr.Markdown("## Examples")
+        with gr.Row(visible=False, elem_classes=["matcha-panel"]) as example_row_lj_speech:
             gr.Examples(
                 examples=[
                     [
@@ -293,9 +325,10 @@ def create_demo():
                 outputs=[phonetised_text, audio, mel_spectrogram],
                 cache_examples=True,
                 cache_mode="lazy",
+                label="Single Speaker Examples",
             )
 
-        with gr.Row() as example_row_multispeaker:
+        with gr.Row(elem_classes=["matcha-panel"]) as example_row_multispeaker:
             gr.Examples(
                 examples=[
                     [

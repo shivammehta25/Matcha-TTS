@@ -94,3 +94,14 @@ def test_hifigan_mel_uses_current_librosa_api():
 
     assert mel.shape == (1, 8, 16)
     assert torch.isfinite(mel).all()
+
+
+def test_demo_constructs_without_loading_models(monkeypatch, tmp_path):
+    monkeypatch.setenv("MATCHA_HOME", str(tmp_path))
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+    from matcha import app
+
+    demo = app.create_demo()
+
+    assert demo is not None
+    assert not app.MODEL_MANAGER._cache
