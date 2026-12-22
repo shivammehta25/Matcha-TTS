@@ -1,4 +1,6 @@
+import os
 import tempfile
+import threading
 from argparse import Namespace
 from pathlib import Path
 
@@ -27,9 +29,6 @@ args = Namespace(
     spk=0,
 )
 
-CURRENTLY_LOADED_MODEL = args.model
-
-
 def MATCHA_TTS_LOC(x):
     return LOCATION / f"{x}.ckpt"
 
@@ -50,32 +49,41 @@ RADIO_OPTIONS = {
     },
 }
 
-# Ensure all the required models are downloaded
-assert_model_downloaded(MATCHA_TTS_LOC("matcha_ljspeech"), MATCHA_URLS["matcha_ljspeech"])
-assert_model_downloaded(VOCODER_LOC("hifigan_T2_v1"), VOCODER_URLS["hifigan_T2_v1"])
-assert_model_downloaded(MATCHA_TTS_LOC("matcha_vctk"), MATCHA_URLS["matcha_vctk"])
-assert_model_downloaded(VOCODER_LOC("hifigan_univ_v1"), VOCODER_URLS["hifigan_univ_v1"])
-
 device = get_device(args)
 
-# Load default model
-model = load_matcha(args.model, MATCHA_TTS_LOC(args.model), device)
-vocoder, denoiser = load_vocoder(args.vocoder, VOCODER_LOC(args.vocoder), device)
+
+class ModelManager:
+    """Lazily load and cache each model/vocoder pair on demand."""
+
+    def __init__(self, location, device):
+        self.location = Path(location)
+        self.device = device
+        self._cache = {}
+        self._lock = threading.Lock()
+
+    def get(self, model_name, vocoder_name):
+        key = (model_name, vocoder_name)
+        with self._lock:
+            if key not in self._cache:
+                matcha_path = self.location / f"{model_name}.ckpt"
+                vocoder_path = self.location / vocoder_name
+                assert_model_downloaded(matcha_path, MATCHA_URLS[model_name])
+                assert_model_downloaded(vocoder_path, VOCODER_URLS[vocoder_name])
+                matcha = load_matcha(model_name, matcha_path, self.device)
+                vocoder, denoiser = load_vocoder(vocoder_name, vocoder_path, self.device)
+                self._cache[key] = (matcha, vocoder, denoiser)
+            return self._cache[key]
+
+
+MODEL_MANAGER = ModelManager(LOCATION, device)
 
 
 def load_model(model_name, vocoder_name):
-    model = load_matcha(model_name, MATCHA_TTS_LOC(model_name), device)
-    vocoder, denoiser = load_vocoder(vocoder_name, VOCODER_LOC(vocoder_name), device)
-    return model, vocoder, denoiser
+    return MODEL_MANAGER.get(model_name, vocoder_name)
 
 
 def load_model_ui(model_type, textbox):
-    model_name, vocoder_name = RADIO_OPTIONS[model_type]["model"], RADIO_OPTIONS[model_type]["vocoder"]
-
-    global model, vocoder, denoiser, CURRENTLY_LOADED_MODEL  # pylint: disable=global-statement
-    if CURRENTLY_LOADED_MODEL != model_name:
-        model, vocoder, denoiser = load_model(model_name, vocoder_name)
-        CURRENTLY_LOADED_MODEL = model_name
+    model_name = RADIO_OPTIONS[model_type]["model"]
 
     if model_name == "matcha_ljspeech":
         spk_slider = gr.update(visible=False, value=-1)
@@ -105,8 +113,12 @@ def process_text_gradio(text):
 
 
 @torch.inference_mode()
-def synthesise_mel(text, text_length, n_timesteps, temperature, length_scale, spk):
-    spk = torch.tensor([spk], device=device, dtype=torch.long) if spk >= 0 else None
+def synthesise_mel(text, text_length, n_timesteps, temperature, length_scale, spk, model_type=None):
+    if model_type is None:
+        model_type = next(iter(RADIO_OPTIONS))
+    config = RADIO_OPTIONS[model_type]
+    model, vocoder, denoiser = MODEL_MANAGER.get(config["model"], config["vocoder"])
+    spk = torch.tensor([spk], device=device, dtype=torch.long) if spk is not None and spk >= 0 else None
     output = model.synthesise(
         text,
         text_length,
@@ -123,30 +135,22 @@ def synthesise_mel(text, text_length, n_timesteps, temperature, length_scale, sp
 
 
 def multispeaker_example_cacher(text, n_timesteps, mel_temp, length_scale, spk):
-    global CURRENTLY_LOADED_MODEL  # pylint: disable=global-statement
-    if CURRENTLY_LOADED_MODEL != "matcha_vctk":
-        global model, vocoder, denoiser  # pylint: disable=global-statement
-        model, vocoder, denoiser = load_model("matcha_vctk", "hifigan_univ_v1")
-        CURRENTLY_LOADED_MODEL = "matcha_vctk"
-
     phones, text, text_lengths = process_text_gradio(text)
-    audio, mel_spectrogram = synthesise_mel(text, text_lengths, n_timesteps, mel_temp, length_scale, spk)
+    audio, mel_spectrogram = synthesise_mel(
+        text, text_lengths, n_timesteps, mel_temp, length_scale, spk, "Multi Speaker (VCTK)"
+    )
     return phones, audio, mel_spectrogram
 
 
 def ljspeech_example_cacher(text, n_timesteps, mel_temp, length_scale, spk=-1):
-    global CURRENTLY_LOADED_MODEL  # pylint: disable=global-statement
-    if CURRENTLY_LOADED_MODEL != "matcha_ljspeech":
-        global model, vocoder, denoiser  # pylint: disable=global-statement
-        model, vocoder, denoiser = load_model("matcha_ljspeech", "hifigan_T2_v1")
-        CURRENTLY_LOADED_MODEL = "matcha_ljspeech"
-
     phones, text, text_lengths = process_text_gradio(text)
-    audio, mel_spectrogram = synthesise_mel(text, text_lengths, n_timesteps, mel_temp, length_scale, spk)
+    audio, mel_spectrogram = synthesise_mel(
+        text, text_lengths, n_timesteps, mel_temp, length_scale, spk, "Single Speaker (LJ Speech)"
+    )
     return phones, audio, mel_spectrogram
 
 
-def main():
+def create_demo():
     description = """# 🍵 Matcha-TTS: A fast TTS architecture with conditional flow matching
     ### [Shivam Mehta](https://www.kth.se/profile/smehta), [Ruibo Tu](https://www.kth.se/profile/ruibo), [Jonas Beskow](https://www.kth.se/profile/beskow), [Éva Székely](https://www.kth.se/profile/szekely), and [Gustav Eje Henter](https://people.kth.se/~ghe/)
     We propose 🍵 Matcha-TTS, a new approach to non-autoregressive neural TTS, that uses conditional flow matching (similar to rectified flows) to speed up ODE-based speech synthesis. Our method:
@@ -168,15 +172,16 @@ def main():
         processed_text = gr.State(value=None)
         processed_text_len = gr.State(value=None)
 
-        with gr.Box():
+        with gr.Group():
             with gr.Row():
-                gr.Markdown(description, scale=3)
+                with gr.Column(scale=3):
+                    gr.Markdown(description)
                 with gr.Column():
                     gr.Image(LOGO_URL, label="Matcha-TTS logo", height=50, width=50, scale=1, show_label=False)
                     html = '<br><iframe width="560" height="315" src="https://www.youtube.com/embed/xmvJkz3bqw0?si=jN7ILyDsbPwJCGoa" title="YouTube video player" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen></iframe>'
                     gr.HTML(html)
 
-        with gr.Box():
+        with gr.Group():
             radio_options = list(RADIO_OPTIONS.keys())
             model_type = gr.Radio(
                 radio_options, value=radio_options[0], label="Choose a Model", interactive=True, container=False
@@ -220,12 +225,12 @@ def main():
 
                 synth_btn = gr.Button("Synthesise")
 
-        with gr.Box():
+        with gr.Group():
             with gr.Row():
                 gr.Markdown("### Phonetised text")
                 phonetised_text = gr.Textbox(interactive=False, scale=10, label="Phonetised text")
 
-        with gr.Box():
+        with gr.Group():
             with gr.Row():
                 mel_spectrogram = gr.Image(interactive=False, label="mel spectrogram")
 
@@ -233,7 +238,7 @@ def main():
                 audio = gr.Audio(interactive=False, label="Audio")
 
         with gr.Row(visible=False) as example_row_lj_speech:
-            examples = gr.Examples(  # pylint: disable=unused-variable
+            gr.Examples(
                 examples=[
                     [
                         "We propose Matcha-TTS, a new approach to non-autoregressive neural TTS, that uses conditional flow matching (similar to rectified flows) to speed up O D E-based speech synthesis.",
@@ -282,10 +287,11 @@ def main():
                 inputs=[text, n_timesteps, mel_temp, length_scale],
                 outputs=[phonetised_text, audio, mel_spectrogram],
                 cache_examples=True,
+                cache_mode="lazy",
             )
 
         with gr.Row() as example_row_multispeaker:
-            multi_speaker_examples = gr.Examples(  # pylint: disable=unused-variable
+            gr.Examples(
                 examples=[
                     [
                         "Hello everyone! I am speaker 0 and I am here to tell you that Matcha-TTS is amazing!",
@@ -327,6 +333,7 @@ def main():
                 inputs=[text, n_timesteps, mel_temp, length_scale, spk_slider],
                 outputs=[phonetised_text, audio, mel_spectrogram],
                 cache_examples=True,
+                cache_mode="lazy",
                 label="Multi Speaker Examples",
             )
 
@@ -346,11 +353,29 @@ def main():
             queue=True,
         ).then(
             fn=synthesise_mel,
-            inputs=[processed_text, processed_text_len, n_timesteps, mel_temp, length_scale, spk_slider],
+            inputs=[
+                processed_text,
+                processed_text_len,
+                n_timesteps,
+                mel_temp,
+                length_scale,
+                spk_slider,
+                model_type,
+            ],
             outputs=[audio, mel_spectrogram],
         )
 
-        demo.queue().launch(share=True)
+        return demo.queue()
+
+
+def main():
+    demo = create_demo()
+    share = os.environ.get("MATCHA_SHARE", "").lower() in {"1", "true", "yes"}
+    demo.launch(
+        share=share,
+        server_name=os.environ.get("MATCHA_HOST", "0.0.0.0"),
+        server_port=int(os.environ.get("PORT", "7860")),
+    )
 
 
 if __name__ == "__main__":

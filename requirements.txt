@@ -1,7 +1,7 @@
 # --------- pytorch --------- #
-torch>=2.0.0
-torchvision>=0.15.0
-lightning>=2.0.0
+torch>=2.2.0
+torchvision>=0.17.0
+lightning>=2.2.0
 torchmetrics>=0.11.4
 
 # --------- hydra --------- #
@@ -25,20 +25,21 @@ pytest          # tests
 phonemizer      # phonemization of text
 tensorboard
 librosa
-Cython
-numpy
+Cython>=3.0
+numpy>=1.26,<2
 einops
 inflect
 Unidecode
 scipy
 torchaudio
-matplotlib
+matplotlib>=3.8
 pandas
 conformer==0.3.2
-diffusers # developed using version ==0.25.0
+diffusers>=0.35,<1
 notebook
 ipywidgets
-gradio==3.43.2
+gradio>=5.50,<6.0
 gdown
 wget
 seaborn
+soundfile>=0.12

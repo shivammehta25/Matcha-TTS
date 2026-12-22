@@ -49,5 +49,5 @@ setup(
         ]
     },
     ext_modules=cythonize(exts, language_level=3),
-    python_requires=">=3.9.0",
+    python_requires=">=3.10.0",
 )

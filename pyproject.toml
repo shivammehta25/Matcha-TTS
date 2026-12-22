@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools", "wheel", "cython==0.29.35", "numpy==1.24.3", "packaging"]
+requires = ["setuptools>=68", "wheel", "Cython>=3.0", "numpy>=1.26", "packaging"]
 
 [tool.black]
 line-length = 120

@@ -1,5 +1,6 @@
 import argparse
 import datetime as dt
+import inspect
 import os
 import warnings
 from pathlib import Path
@@ -70,11 +71,11 @@ def get_texts(args):
 
 def assert_required_models_available(args):
     save_dir = get_user_data_dir()
-    if not hasattr(args, "checkpoint_path") and args.checkpoint_path is None:
-        model_path = args.checkpoint_path
-    else:
+    if args.checkpoint_path is None:
         model_path = save_dir / f"{args.model}.ckpt"
         assert_model_downloaded(model_path, MATCHA_URLS[args.model])
+    else:
+        model_path = args.checkpoint_path
 
     vocoder_path = save_dir / f"{args.vocoder}"
     assert_model_downloaded(vocoder_path, VOCODER_URLS[args.vocoder])
@@ -84,7 +85,9 @@ def assert_required_models_available(args):
 def load_hifigan(checkpoint_path, device):
     h = AttrDict(v1)
     hifigan = HiFiGAN(h).to(device)
-    hifigan.load_state_dict(torch.load(checkpoint_path, map_location=device)["generator"])
+    # Only load trusted model artifacts; explicit weights_only supports newer PyTorch.
+    checkpoint = torch.load(checkpoint_path, map_location=device, weights_only=False)
+    hifigan.load_state_dict(checkpoint["generator"])
     _ = hifigan.eval()
     hifigan.remove_weight_norm()
     return hifigan
@@ -107,7 +110,11 @@ def load_vocoder(vocoder_name, checkpoint_path, device):
 
 def load_matcha(model_name, checkpoint_path, device):
     print(f"[!] Loading {model_name}!")
-    model = MatchaTTS.load_from_checkpoint(checkpoint_path, map_location=device)
+    load_kwargs = {"map_location": device}
+    if "weights_only" in inspect.signature(MatchaTTS.load_from_checkpoint).parameters:
+        # Matcha checkpoints contain OmegaConf objects; only load trusted files.
+        load_kwargs["weights_only"] = False
+    model = MatchaTTS.load_from_checkpoint(checkpoint_path, **load_kwargs)
     _ = model.eval()
 
     print(f"[+] {model_name} loaded!")
