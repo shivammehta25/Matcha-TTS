@@ -1,16 +1,11 @@
-import os
-import sys
-import tempfile
 import warnings
 from importlib.util import find_spec
 from math import ceil
-from pathlib import Path
 from typing import Any, Callable, Dict, Tuple
 
 import matplotlib.pyplot as plt
 import numpy as np
 import torch
-import wget
 from omegaconf import DictConfig
 
 from matcha.utils import pylogger, rich_utils
@@ -172,61 +167,6 @@ def to_numpy(tensor):
         return np.array(tensor)
     else:
         raise TypeError("Unsupported type for conversion to numpy array")
-
-
-def get_user_data_dir(appname="matcha_tts"):
-    """
-    Args:
-        appname (str): Name of application
-
-    Returns:
-        Path: path to user data directory
-    """
-
-    MATCHA_HOME = os.environ.get("MATCHA_HOME")
-    if MATCHA_HOME is not None:
-        ans = Path(MATCHA_HOME).expanduser().resolve(strict=False)
-    elif sys.platform == "win32":
-        import winreg  # pylint: disable=import-outside-toplevel
-
-        key = winreg.OpenKey(
-            winreg.HKEY_CURRENT_USER,
-            r"Software\Microsoft\Windows\CurrentVersion\Explorer\Shell Folders",
-        )
-        dir_, _ = winreg.QueryValueEx(key, "Local AppData")
-        ans = Path(dir_).resolve(strict=False)
-    elif sys.platform == "darwin":
-        ans = Path("~/Library/Application Support/").expanduser()
-    else:
-        ans = Path.home().joinpath(".local/share")
-
-    final_path = ans.joinpath(appname)
-    final_path.mkdir(parents=True, exist_ok=True)
-    return final_path
-
-
-def assert_model_downloaded(checkpoint_path, url):
-    dest = Path(checkpoint_path)
-    if dest.is_file() and dest.stat().st_size > 0:
-        log.debug(f"[+] Model already present at {checkpoint_path}!")
-        print(f"[+] Model already present at {checkpoint_path}!")
-        return
-    log.info(f"[-] Model not found at {checkpoint_path}! Will download it")
-    print(f"[-] Model not found at {checkpoint_path}! Will download it")
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    # Reserve a unique temp name, then remove it: wget.download() moves
-    # its own temp file onto `out` verbatim, but renames the target if
-    # `out` already exists.
-    fd, tmp_name = tempfile.mkstemp(dir=dest.parent, prefix=dest.name + ".", suffix=".part")
-    os.close(fd)
-    os.unlink(tmp_name)
-    tmp_path = Path(tmp_name)
-    try:
-        wget.download(url=url, out=str(tmp_path))
-        os.replace(tmp_path, dest)
-    except BaseException:
-        tmp_path.unlink(missing_ok=True)
-        raise
 
 
 def get_phoneme_durations(durations, phones):

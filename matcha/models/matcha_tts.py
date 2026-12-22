@@ -21,6 +21,26 @@ log = utils.get_pylogger(__name__)
 
 
 class MatchaTTS(BaseLightningClass):  # 🍵
+    @classmethod
+    def from_pretrained(cls, name, *, device="cpu", cache_dir=None, local_dir=None, revision=None):
+        """Load a pretrained Matcha model by name (e.g. ``"matcha_ljspeech"``).
+
+        The checkpoint is fetched from the Hugging Face Hub
+        (``shivammehta25/Matcha-TTS-checkpoints``) via
+        ``matcha.utils.hub.resolve_checkpoint`` unless a file for it
+        already exists in ``local_dir``. See that function for cache
+        behaviour. Only load checkpoints from trusted sources.
+        """
+        from matcha.utils.hub import (
+            resolve_checkpoint,  # pylint: disable=import-outside-toplevel
+        )
+
+        path = resolve_checkpoint(name, revision=revision, cache_dir=cache_dir, local_dir=local_dir)
+        # weights_only=False is required: published checkpoints embed
+        # Lightning hyper-parameters (non-tensor objects).
+        model = cls.load_from_checkpoint(path, map_location=device, weights_only=False)
+        return model.eval()
+
     def __init__(
         self,
         n_vocab,

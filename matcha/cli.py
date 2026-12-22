@@ -16,17 +16,10 @@ from matcha.hifigan.env import AttrDict
 from matcha.hifigan.models import Generator as HiFiGAN
 from matcha.models.matcha_tts import MatchaTTS
 from matcha.text import sequence_to_text, text_to_sequence
-from matcha.utils.utils import assert_model_downloaded, get_user_data_dir, intersperse
+from matcha.utils.hub import CHECKPOINT_FILES, resolve_checkpoint
+from matcha.utils.utils import intersperse
 
-MATCHA_URLS = {
-    "matcha_ljspeech": "https://github.com/shivammehta25/Matcha-TTS-checkpoints/releases/download/v1.0/matcha_ljspeech.ckpt",
-    "matcha_vctk": "https://github.com/shivammehta25/Matcha-TTS-checkpoints/releases/download/v1.0/matcha_vctk.ckpt",
-}
-
-VOCODER_URLS = {
-    "hifigan_T2_v1": "https://github.com/shivammehta25/Matcha-TTS-checkpoints/releases/download/v1.0/generator_v1",  # Old url: https://drive.google.com/file/d/14NENd4equCBLyyCSke114Mv6YR_j_uFs/view?usp=drive_link
-    "hifigan_univ_v1": "https://github.com/shivammehta25/Matcha-TTS-checkpoints/releases/download/v1.0/g_02500000",  # Old url: https://drive.google.com/file/d/1qpgI41wNXFcH-iKq1Y42JlBC9j0je8PW/view?usp=drive_link
-}
+VOCODER_NAMES = tuple(name for name in CHECKPOINT_FILES if name.startswith("hifigan_"))
 
 DEFAULT_CUSTOM_VOCODER = "hifigan_univ_v1"
 
@@ -110,22 +103,20 @@ def get_texts(args):
     return texts
 
 
-def assert_required_models_available(args):
-    save_dir = get_user_data_dir()
-    if args.checkpoint_path is None:
-        spec = get_model_spec(args.model)
-        matcha_path = save_dir / f"{spec.matcha}.ckpt"
-        assert_model_downloaded(matcha_path, MATCHA_URLS[spec.matcha])
-        vocoder_name = args.vocoder if args.vocoder is not None else spec.vocoder
-    else:
-        matcha_path = args.checkpoint_path
-        vocoder_name = args.vocoder
+def resolve_paths(args, **hub_kwargs):
+    """Resolve local checkpoint paths, downloading from the Hub if needed.
 
+    A custom ``--checkpoint_path`` is used as-is; pretrained models and
+    vocoders are resolved by name via ``matcha.utils.hub.resolve_checkpoint``.
+    ``hub_kwargs`` (e.g. ``local_dir``) are forwarded to the Hub resolver.
+    """
+    if args.checkpoint_path is None:
+        matcha_path = resolve_checkpoint(args.model, **hub_kwargs)
+    else:
+        matcha_path = Path(args.checkpoint_path)
     paths = {"matcha": matcha_path}
-    if vocoder_name is not None:
-        vocoder_path = save_dir / vocoder_name
-        assert_model_downloaded(vocoder_path, VOCODER_URLS[vocoder_name])
-        paths["vocoder"] = vocoder_path
+    if args.vocoder is not None:
+        paths["vocoder"] = resolve_checkpoint(args.vocoder, **hub_kwargs)
     return paths
 
 
@@ -164,6 +155,17 @@ def load_matcha(model_name, checkpoint_path, device):
 
     print(f"[+] {model_name} loaded!")
     return model
+
+
+def load_matcha_by_name(model_name, device, **hub_kwargs):
+    """Load a pretrained Matcha model by name, fetching it from the Hub if needed."""
+    return MatchaTTS.from_pretrained(model_name, device=device, **hub_kwargs)
+
+
+def load_vocoder_by_name(vocoder_name, device, **hub_kwargs):
+    """Load a HiFiGAN vocoder (and denoiser) by name, fetching it from the Hub if needed."""
+    checkpoint_path = resolve_checkpoint(vocoder_name, **hub_kwargs)
+    return load_vocoder(vocoder_name, checkpoint_path, device)
 
 
 def to_waveform(mel, vocoder, denoiser=None, denoiser_strength=0.00025):
@@ -267,7 +269,7 @@ def cli():
         type=str,
         default=None,
         help="Vocoder to use (default: will use the one suggested with the pretrained model))",
-        choices=VOCODER_URLS.keys(),
+        choices=VOCODER_NAMES,
     )
     parser.add_argument("--text", type=str, default=None, help="Text to synthesize")
     parser.add_argument("--file", type=str, default=None, help="Text file to synthesize")
@@ -308,7 +310,7 @@ def cli():
     args = validate_args(args)
     device = get_device(args)
     print_config(args)
-    paths = assert_required_models_available(args)
+    paths = resolve_paths(args)
 
     if args.checkpoint_path is not None:
         print(f"[🍵] Loading custom model from {args.checkpoint_path}")

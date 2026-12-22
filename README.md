@@ -102,7 +102,7 @@ matcha-tts-app
 
 This branch includes a root `app.py` and Gradio Space metadata. To deploy it, upload the contents of `dev-update` to a Gradio Space and test the build before replacing an existing Space. The app reads `PORT` (default `7860`) and `MATCHA_HOST` (default `0.0.0.0`).
 
-`MATCHA_HOME` can override the model cache location. Set `MATCHA_SHARE=true` only if you explicitly want a public Gradio share tunnel. Checkpoints contain serialized configuration objects and should only be loaded from trusted sources.
+Checkpoints download from the [Hugging Face Hub](https://huggingface.co/shivammehta25/Matcha-TTS-checkpoints) into the standard Hugging Face cache (`HF_HOME`) on first use. Set `MATCHA_SHARE=true` only if you explicitly want a public Gradio share tunnel. Checkpoints contain serialized configuration objects and should only be loaded from trusted sources.
 
 ### Synthesis benchmark
 

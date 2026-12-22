@@ -2,28 +2,22 @@ import os
 import tempfile
 import threading
 from argparse import Namespace
-from pathlib import Path
 
 import gradio as gr
 import soundfile as sf
 import torch
 
 from matcha.cli import (
-    MATCHA_URLS,
     MODEL_LABELS,
     MODEL_SPECS,
-    VOCODER_URLS,
     ModelSpec,
-    assert_model_downloaded,
     get_device,
-    load_matcha,
-    load_vocoder,
+    load_matcha_by_name,
+    load_vocoder_by_name,
     process_text,
     to_waveform,
 )
-from matcha.utils.utils import get_user_data_dir, plot_tensor
-
-LOCATION = Path(get_user_data_dir())
+from matcha.utils.utils import plot_tensor
 
 _DEFAULT_SPEC = next(iter(MODEL_SPECS.values()))
 
@@ -35,14 +29,6 @@ args = Namespace(
 )
 
 
-def MATCHA_TTS_LOC(x):
-    return LOCATION / f"{x}.ckpt"
-
-
-def VOCODER_LOC(x):
-    return LOCATION / f"{x}"
-
-
 RADIO_OPTIONS: dict[str, ModelSpec] = {MODEL_LABELS[name]: spec for name, spec in MODEL_SPECS.items()}
 
 device = get_device(args)
@@ -51,9 +37,9 @@ device = get_device(args)
 class ModelManager:
     """Lazily load and cache each model/vocoder pair on demand."""
 
-    def __init__(self, location, device):
-        self.location = Path(location)
+    def __init__(self, device, **hub_kwargs):
         self.device = device
+        self._hub_kwargs = hub_kwargs
         self._cache = {}
         self._lock = threading.Lock()
 
@@ -61,17 +47,13 @@ class ModelManager:
         key = (model_name, vocoder_name)
         with self._lock:
             if key not in self._cache:
-                matcha_path = self.location / f"{model_name}.ckpt"
-                vocoder_path = self.location / vocoder_name
-                assert_model_downloaded(matcha_path, MATCHA_URLS[model_name])
-                assert_model_downloaded(vocoder_path, VOCODER_URLS[vocoder_name])
-                matcha = load_matcha(model_name, matcha_path, self.device)
-                vocoder, denoiser = load_vocoder(vocoder_name, vocoder_path, self.device)
+                matcha = load_matcha_by_name(model_name, self.device, **self._hub_kwargs)
+                vocoder, denoiser = load_vocoder_by_name(vocoder_name, self.device, **self._hub_kwargs)
                 self._cache[key] = (matcha, vocoder, denoiser)
             return self._cache[key]
 
 
-MODEL_MANAGER = ModelManager(LOCATION, device)
+MODEL_MANAGER = ModelManager(device)
 
 
 def load_model(model_name, vocoder_name):

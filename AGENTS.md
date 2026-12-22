@@ -39,9 +39,18 @@ flow matching.
 
 ## Models and cache
 
-- Checkpoint location is resolved by `get_user_data_dir()` in
-  `matcha/utils/utils.py`: `$MATCHA_HOME/matcha_tts` if `MATCHA_HOME` is
-  set, otherwise `~/.local/share/matcha_tts`.
+- Checkpoints are fetched from the Hugging Face Hub repo
+  `shivammehta25/Matcha-TTS-checkpoints` by
+  `matcha/utils/hub.py:resolve_checkpoint` (via
+  `huggingface_hub.hf_hub_download`) into the standard Hugging Face
+  cache (`HF_HOME`, default `~/.cache/huggingface/hub`). Pass
+  `local_dir` to `resolve_checkpoint` / `MatchaTTS.from_pretrained` to
+  use a flat directory as the cache instead; an existing non-empty
+  file there is reused. First use of a model downloads its checkpoint.
+- `MatchaTTS.from_pretrained(name, device=...)` loads a pretrained
+  model by name; `matcha.cli.load_matcha_by_name` / `load_vocoder_by_name`
+  do the same for both model types. Path-based `load_matcha` /
+  `load_vocoder` remain for custom checkpoints and local files.
 - Two voice models are supported, each with its own vocoder:
 
   | Voice model | Matcha checkpoint | Vocoder |
@@ -49,13 +58,6 @@ flow matching.
   | Multi Speaker (VCTK) | `matcha_vctk.ckpt` | `hifigan_univ_v1` |
   | Single Speaker (LJ Speech) | `matcha_ljspeech.ckpt` | `hifigan_T2_v1` |
 
-- URLs live in `MATCHA_URLS` / `VOCODER_URLS` in `matcha/cli.py`.
-  `assert_model_downloaded` downloads a checkpoint from those URLs only
-  when it is missing from the cache directory.
-- With `MATCHA_HOME="$PWD/.cache"`, all four checkpoints above are
-  present in `.cache/matcha_tts/`, so both voice models can be exercised
-  without network access. Without `MATCHA_HOME`, expect the first use of
-  a model to download its checkpoint.
 - The Gradio app loads models lazily through `ModelManager` in
   `matcha/app.py` and caches each model/vocoder pair after first use.
   Model loading is triggered by synthesis or example use, not at
@@ -64,21 +66,21 @@ flow matching.
 ## Running
 
 ```bash
-# Gradio app (MATCHA_HOME selects the cache; defaults: 0.0.0.0:7860)
-MATCHA_HOME="$PWD/.cache" MATCHA_HOST=127.0.0.1 PORT=7860 .venv/bin/python app.py
+# Gradio app (defaults: 0.0.0.0:7860; checkpoints download from the Hub
+# into the Hugging Face cache on first use)
+MATCHA_HOST=127.0.0.1 PORT=7860 .venv/bin/python app.py
 
 # CLI synthesis — writes utterance_001.wav / .npy to --output_folder,
 # and a spectrogram .png to the current directory
-MATCHA_HOME="$PWD/.cache" .venv/bin/python -m matcha.cli \
+.venv/bin/python -m matcha.cli \
     --text "Matcha T T S is fast." --steps 10 --output_folder /tmp/matcha_out
 
 # Hydra config sanity check only (composes the config; does not train)
 .venv/bin/python -m matcha.train --cfg job
 
-# Synthesis benchmark (requires a fresh --output path)
+# Synthesis benchmark (requires a fresh --output path; --checkpoint and
+# --vocoder default to the local .cache/matcha_tts/ files if present)
 .venv/bin/python benchmarks/benchmark_synthesis.py \
-    --checkpoint .cache/matcha_tts/matcha_ljspeech.ckpt \
-    --vocoder .cache/matcha_tts/hifigan_T2_v1 \
     --output logs/benchmark_new.json
 ```
 
@@ -88,27 +90,23 @@ Installed entry points: `matcha-tts` (CLI), `matcha-tts-app` (Gradio),
 ## Architecture notes
 
 - **Checkpoint loading.** `load_matcha` uses
-  `MatchaTTS.load_from_checkpoint`; `load_hifigan` loads the HiFiGAN
-  `generator` state dict and calls `remove_weight_norm()`. Both pass
-  `weights_only=False` to `torch.load`, because checkpoints contain
-  serialized Lightning config objects and legacy HiFiGAN state dicts.
-  Only load checkpoints from trusted sources.
-- **Legacy HiFiGAN normalisation.** Old checkpoints store norm parameters
-  as `weight_g`, `weight_orig`, `weight_u`, and `weight_v`. The model
-  code builds layers with `torch.nn.utils.parametrizations.weight_norm`
-  and `spectral_norm`. `convert_legacy_norm_state_dict` and
-  `remove_weight_norm` in `matcha/hifigan/xutils.py` translate between
-  the two formats; keep them consistent if either side changes.
+  `MatchaTTS.load_from_checkpoint` with `weights_only=False`, because
+  checkpoints contain serialized Lightning config objects; only load
+  checkpoints from trusted sources. `load_hifigan` loads the HiFiGAN
+  `generator` state dict with `weights_only=True` (tensor-only) and
+  calls `remove_weight_norm()`; the published vocoder checkpoints use
+  legacy `weight_g`/`weight_v` keys, which torch's
+  `parametrizations.weight_norm` compat hook accepts on load.
 - **Inference mode.** Synthesis must run under `torch.inference_mode()`
   (or `no_grad()`). `cli()`, `app.synthesise_mel`, and the benchmark
   already wrap the model + vocoder calls — preserve that when adding
   new inference entry points.
 - **Mel spectrograms.** `librosa.filters.mel` is called with keyword
-  arguments (`sr=`, `n_fft=`, `n_mels=`, `fmin=`, `fmax=`). The
-  `mel_basis` cache in `matcha/hifigan/meldataset.py` is keyed by
-  `fmax` and device.
+  arguments (`sr=`, `n_fft=`, `n_mels=`, `fmin=`, `fmax=`). There is one
+  implementation, `mel_spectrogram` in `matcha/utils/audio.py`, whose
+  basis/window cache is keyed on the full parameter tuple and device.
 - **Figures.** `save_figure_to_numpy` in `matcha/utils/utils.py` uses
-  `canvas.buffer_rgba()`; the `np.fromstring` path is a fallback.
+  `canvas.buffer_rgba()`.
 - **diffusers.** The transformer components in
   `matcha/models/components/transformer.py` import from `diffusers`.
   Changing the diffusers version may affect those imports; verify a
