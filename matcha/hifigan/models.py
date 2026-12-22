@@ -5,7 +5,13 @@ import torch.nn as nn  # pylint: disable=consider-using-from-import
 import torch.nn.functional as F
 from torch.nn import AvgPool1d, Conv1d, Conv2d, ConvTranspose1d
 
-from .xutils import get_padding, init_weights, remove_weight_norm, spectral_norm, weight_norm
+from .xutils import (
+    get_padding,
+    init_weights,
+    remove_weight_norm,
+    spectral_norm,
+    weight_norm,
+)
 
 LRELU_SLOPE = 0.1
 

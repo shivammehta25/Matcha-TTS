@@ -29,6 +29,7 @@ args = Namespace(
     spk=0,
 )
 
+
 def MATCHA_TTS_LOC(x):
     return LOCATION / f"{x}.ckpt"
 
@@ -383,20 +384,14 @@ def create_demo():
                                 value=0.667,
                                 interactive=True,
                             )
-                    synth_btn = gr.Button(
-                        "Synthesise", variant="primary", size="lg", elem_classes=["matcha-generate"]
-                    )
+                    synth_btn = gr.Button("Synthesise", variant="primary", size="lg", elem_classes=["matcha-generate"])
             with gr.Column(scale=5, elem_classes=["matcha-output-column"]):
                 with gr.Group(elem_classes=["matcha-panel", "matcha-output"], visible=False) as output_group:
                     gr.Markdown("## Output")
-                    phonetised_text = gr.Textbox(
-                        interactive=False, label="Phonetised text", lines=1, max_lines=4
-                    )
+                    phonetised_text = gr.Textbox(interactive=False, label="Phonetised text", lines=1, max_lines=4)
                     with gr.Row(elem_classes=["matcha-output-grid"]):
                         audio = gr.Audio(interactive=False, label="Audio", scale=1)
-                        mel_spectrogram = gr.Image(
-                            interactive=False, label="mel spectrogram", height=240, scale=1
-                        )
+                        mel_spectrogram = gr.Image(interactive=False, label="mel spectrogram", height=240, scale=1)
 
         with gr.Accordion("Examples", open=True, elem_classes=["matcha-panel"]):
             gr.Markdown(

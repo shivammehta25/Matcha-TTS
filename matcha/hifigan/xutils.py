@@ -6,8 +6,8 @@ import os
 import matplotlib
 import torch
 from torch.nn.utils import remove_weight_norm as _legacy_remove_weight_norm
-from torch.nn.utils.parametrize import remove_parametrizations
 from torch.nn.utils.parametrizations import spectral_norm, weight_norm
+from torch.nn.utils.parametrize import remove_parametrizations
 
 matplotlib.use("Agg")
 import matplotlib.pylab as plt

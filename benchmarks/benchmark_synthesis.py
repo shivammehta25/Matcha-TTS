@@ -104,10 +104,7 @@ def main():
     processed = process_text(1, args.text, device)
 
     run_once(model, vocoder, denoiser, processed, device, args)
-    runs = [
-        run_once(model, vocoder, denoiser, processed, device, args)
-        for _ in range(args.repeats)
-    ]
+    runs = [run_once(model, vocoder, denoiser, processed, device, args) for _ in range(args.repeats)]
 
     result = {
         "device": str(device),
