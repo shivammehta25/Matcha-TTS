@@ -14,6 +14,7 @@ from matcha.hifigan.config import v1
 from matcha.hifigan.denoiser import Denoiser
 from matcha.hifigan.env import AttrDict
 from matcha.hifigan.models import Generator as HiFiGAN
+from matcha.hifigan.xutils import convert_legacy_norm_state_dict
 from matcha.models.matcha_tts import MatchaTTS
 from matcha.text import sequence_to_text, text_to_sequence
 from matcha.utils.utils import assert_model_downloaded, get_user_data_dir, intersperse
@@ -87,7 +88,8 @@ def load_hifigan(checkpoint_path, device):
     hifigan = HiFiGAN(h).to(device)
     # Only load trusted model artifacts; explicit weights_only supports newer PyTorch.
     checkpoint = torch.load(checkpoint_path, map_location=device, weights_only=False)
-    hifigan.load_state_dict(checkpoint["generator"])
+    generator_state = convert_legacy_norm_state_dict(checkpoint["generator"])
+    hifigan.load_state_dict(generator_state)
     _ = hifigan.eval()
     hifigan.remove_weight_norm()
     return hifigan

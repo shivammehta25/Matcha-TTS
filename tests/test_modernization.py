@@ -5,7 +5,10 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 import torch
+from torch.nn.utils.parametrizations import weight_norm
 
+from matcha.hifigan.meldataset import mel_spectrogram
+from matcha.hifigan.xutils import convert_legacy_norm_state_dict, remove_weight_norm
 from matcha.utils.utils import save_figure_to_numpy
 
 
@@ -55,3 +58,35 @@ def test_model_manager_loads_and_caches_on_demand(monkeypatch, tmp_path):
     assert len(loads) == 2
     assert downloads[0][0] == tmp_path / "matcha_ljspeech.ckpt"
     assert downloads[1][0] == tmp_path / "hifigan_T2_v1"
+
+
+def test_legacy_normalization_keys_convert_and_remove():
+    state = {
+        "conv.weight_g": torch.ones(1),
+        "conv.weight_v": torch.ones(1),
+        "spec.weight_orig": torch.ones(1),
+        "spec.weight_u": torch.ones(1),
+        "spec.weight_v": torch.ones(1),
+    }
+    converted = convert_legacy_norm_state_dict(state)
+
+    assert set(converted) == {
+        "conv.parametrizations.weight.original0",
+        "conv.parametrizations.weight.original1",
+        "spec.parametrizations.weight.original",
+        "spec.parametrizations.weight.0._u",
+        "spec.parametrizations.weight.0._v",
+    }
+
+    module = weight_norm(torch.nn.Conv1d(2, 3, 3))
+    remove_weight_norm(module)
+    assert "weight" in module.state_dict()
+    assert not hasattr(module, "parametrizations")
+
+
+def test_hifigan_mel_uses_current_librosa_api():
+    torch.manual_seed(0)
+    mel = mel_spectrogram(torch.randn(1, 1024), 256, 8, 22050, 64, 256, 0, 8000)
+
+    assert mel.shape == (1, 8, 16)
+    assert torch.isfinite(mel).all()

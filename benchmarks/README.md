@@ -27,6 +27,8 @@ The total median changed by approximately -0.2%, with no meaningful performance 
 
 The after-update run used Gradio 5.50 and Diffusers 0.43 in an isolated environment; the existing training virtualenv was not modified. This is a deterministic inference regression check, not a subjective listening test or a full speech-quality evaluation.
 
+The later HiFiGAN parametrization rewrite also preserved the waveform SHA-256 above while loading the legacy checkpoint format. A one-batch GPU training smoke test and the normalization/Librosa regression tests pass as well.
+
 ## Reproducing a run
 
 From the repository root, with the checkpoint and vocoder available:

@@ -5,7 +5,9 @@ import os
 
 import matplotlib
 import torch
-from torch.nn.utils import weight_norm
+from torch.nn.utils import remove_weight_norm as _legacy_remove_weight_norm
+from torch.nn.utils.parametrize import remove_parametrizations
+from torch.nn.utils.parametrizations import spectral_norm, weight_norm
 
 matplotlib.use("Agg")
 import matplotlib.pylab as plt
@@ -34,6 +36,34 @@ def apply_weight_norm(m):
         weight_norm(m)
 
 
+def remove_weight_norm(module, name="weight"):
+    """Remove either legacy or parametrized weight normalization."""
+    if hasattr(module, "parametrizations") and name in module.parametrizations:
+        remove_parametrizations(module, name)
+    else:
+        _legacy_remove_weight_norm(module, name)
+
+
+def convert_legacy_norm_state_dict(state_dict):
+    """Convert old HiFiGAN normalization keys to parametrization keys."""
+    converted = {}
+    for key, value in state_dict.items():
+        if key.endswith("weight_g"):
+            key = key[: -len("weight_g")] + "parametrizations.weight.original0"
+        elif key.endswith("weight_orig"):
+            key = key[: -len("weight_orig")] + "parametrizations.weight.original"
+        elif key.endswith("weight_u"):
+            key = key[: -len("weight_u")] + "parametrizations.weight.0._u"
+        elif key.endswith("weight_v"):
+            prefix = key[: -len("weight_v")]
+            if f"{prefix}weight_orig" in state_dict:
+                key = prefix + "parametrizations.weight.0._v"
+            else:
+                key = prefix + "parametrizations.weight.original1"
+        converted[key] = value
+    return converted
+
+
 def get_padding(kernel_size, dilation=1):
     return int((kernel_size * dilation - dilation) / 2)
 
@@ -41,7 +71,7 @@ def get_padding(kernel_size, dilation=1):
 def load_checkpoint(filepath, device):
     assert os.path.isfile(filepath)
     print(f"Loading '{filepath}'")
-    checkpoint_dict = torch.load(filepath, map_location=device)
+    checkpoint_dict = torch.load(filepath, map_location=device, weights_only=False)
     print("Complete.")
     return checkpoint_dict
 
