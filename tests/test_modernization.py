@@ -59,6 +59,10 @@ def test_model_manager_loads_and_caches_on_demand(monkeypatch, tmp_path):
     assert downloads[0][0] == tmp_path / "matcha_ljspeech.ckpt"
     assert downloads[1][0] == tmp_path / "hifigan_T2_v1"
 
+    single_speaker_update = app.load_model_ui("Single Speaker (LJ Speech)", "text")
+    assert single_speaker_update[2]["value"] == 0
+    assert single_speaker_update[2]["visible"] is False
+
 
 def test_legacy_normalization_keys_convert_and_remove():
     state = {

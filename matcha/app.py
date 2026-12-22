@@ -86,7 +86,8 @@ def load_model_ui(model_type, textbox):
     model_name = RADIO_OPTIONS[model_type]["model"]
 
     if model_name == "matcha_ljspeech":
-        spk_slider = gr.update(visible=False, value=-1)
+        # Gradio validates hidden slider values too, so keep this within its range.
+        spk_slider = gr.update(visible=False, value=0)
         single_speaker_examples = gr.update(visible=True)
         multi_speaker_examples = gr.update(visible=False)
         length_scale = gr.update(value=0.95)
@@ -118,7 +119,12 @@ def synthesise_mel(text, text_length, n_timesteps, temperature, length_scale, sp
         model_type = next(iter(RADIO_OPTIONS))
     config = RADIO_OPTIONS[model_type]
     model, vocoder, denoiser = MODEL_MANAGER.get(config["model"], config["vocoder"])
-    spk = torch.tensor([spk], device=device, dtype=torch.long) if spk is not None and spk >= 0 else None
+    is_single_speaker = config["model"] == "matcha_ljspeech"
+    spk = (
+        torch.tensor([spk], device=device, dtype=torch.long)
+        if not is_single_speaker and spk is not None and spk >= 0
+        else None
+    )
     output = model.synthesise(
         text,
         text_length,
