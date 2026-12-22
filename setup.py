@@ -23,7 +23,7 @@ with open(os.path.join(cwd, "matcha", "VERSION"), encoding="utf-8") as fin:
 def get_requires():
     requirements = os.path.join(os.path.dirname(__file__), "requirements.txt")
     with open(requirements, encoding="utf-8") as reqfile:
-        return [str(r).strip() for r in reqfile]
+        return [line.strip() for line in reqfile if line.strip() and not line.startswith(("#", "-", "."))]
 
 
 setup(
@@ -49,5 +49,5 @@ setup(
         ]
     },
     ext_modules=cythonize(exts, language_level=3),
-    python_requires=">=3.9.0",
+    python_requires=">=3.10.0",
 )

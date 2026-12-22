@@ -19,9 +19,8 @@ from omegaconf import open_dict
 from torch import nn
 from tqdm.auto import tqdm
 
-from matcha.cli import get_device
+from matcha.cli import get_device, load_matcha
 from matcha.data.text_mel_datamodule import TextMelDataModule
-from matcha.models.matcha_tts import MatchaTTS
 from matcha.utils.logging_utils import pylogger
 from matcha.utils.utils import get_phoneme_durations
 
@@ -158,7 +157,7 @@ def main():
     print(f"Preprocessing: {cfg['name']} from training filelist: {cfg['train_filelist_path']}")
     print("Loading model...")
     device = get_device(args)
-    model = MatchaTTS.load_from_checkpoint(args.checkpoint_path, map_location=device)
+    model = load_matcha("custom_model", args.checkpoint_path, device)
 
     text_mel_datamodule = TextMelDataModule(**cfg)
     text_mel_datamodule.setup()

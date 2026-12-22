@@ -1,4 +1,6 @@
+import os
 import tempfile
+import threading
 from argparse import Namespace
 from pathlib import Path
 
@@ -27,8 +29,6 @@ args = Namespace(
     spk=0,
 )
 
-CURRENTLY_LOADED_MODEL = args.model
-
 
 def MATCHA_TTS_LOC(x):
     return LOCATION / f"{x}.ckpt"
@@ -38,7 +38,6 @@ def VOCODER_LOC(x):
     return LOCATION / f"{x}"
 
 
-LOGO_URL = "https://shivammehta25.github.io/Matcha-TTS/images/logo.png"
 RADIO_OPTIONS = {
     "Multi Speaker (VCTK)": {
         "model": "matcha_vctk",
@@ -50,35 +49,44 @@ RADIO_OPTIONS = {
     },
 }
 
-# Ensure all the required models are downloaded
-assert_model_downloaded(MATCHA_TTS_LOC("matcha_ljspeech"), MATCHA_URLS["matcha_ljspeech"])
-assert_model_downloaded(VOCODER_LOC("hifigan_T2_v1"), VOCODER_URLS["hifigan_T2_v1"])
-assert_model_downloaded(MATCHA_TTS_LOC("matcha_vctk"), MATCHA_URLS["matcha_vctk"])
-assert_model_downloaded(VOCODER_LOC("hifigan_univ_v1"), VOCODER_URLS["hifigan_univ_v1"])
-
 device = get_device(args)
 
-# Load default model
-model = load_matcha(args.model, MATCHA_TTS_LOC(args.model), device)
-vocoder, denoiser = load_vocoder(args.vocoder, VOCODER_LOC(args.vocoder), device)
+
+class ModelManager:
+    """Lazily load and cache each model/vocoder pair on demand."""
+
+    def __init__(self, location, device):
+        self.location = Path(location)
+        self.device = device
+        self._cache = {}
+        self._lock = threading.Lock()
+
+    def get(self, model_name, vocoder_name):
+        key = (model_name, vocoder_name)
+        with self._lock:
+            if key not in self._cache:
+                matcha_path = self.location / f"{model_name}.ckpt"
+                vocoder_path = self.location / vocoder_name
+                assert_model_downloaded(matcha_path, MATCHA_URLS[model_name])
+                assert_model_downloaded(vocoder_path, VOCODER_URLS[vocoder_name])
+                matcha = load_matcha(model_name, matcha_path, self.device)
+                vocoder, denoiser = load_vocoder(vocoder_name, vocoder_path, self.device)
+                self._cache[key] = (matcha, vocoder, denoiser)
+            return self._cache[key]
+
+
+MODEL_MANAGER = ModelManager(LOCATION, device)
 
 
 def load_model(model_name, vocoder_name):
-    model = load_matcha(model_name, MATCHA_TTS_LOC(model_name), device)
-    vocoder, denoiser = load_vocoder(vocoder_name, VOCODER_LOC(vocoder_name), device)
-    return model, vocoder, denoiser
+    return MODEL_MANAGER.get(model_name, vocoder_name)
 
 
 def load_model_ui(model_type, textbox):
-    model_name, vocoder_name = RADIO_OPTIONS[model_type]["model"], RADIO_OPTIONS[model_type]["vocoder"]
-
-    global model, vocoder, denoiser, CURRENTLY_LOADED_MODEL  # pylint: disable=global-statement
-    if CURRENTLY_LOADED_MODEL != model_name:
-        model, vocoder, denoiser = load_model(model_name, vocoder_name)
-        CURRENTLY_LOADED_MODEL = model_name
+    model_name = RADIO_OPTIONS[model_type]["model"]
 
     if model_name == "matcha_ljspeech":
-        spk_slider = gr.update(visible=False, value=-1)
+        spk_slider = gr.update(visible=False, value=0)
         single_speaker_examples = gr.update(visible=True)
         multi_speaker_examples = gr.update(visible=False)
         length_scale = gr.update(value=0.95)
@@ -105,8 +113,17 @@ def process_text_gradio(text):
 
 
 @torch.inference_mode()
-def synthesise_mel(text, text_length, n_timesteps, temperature, length_scale, spk):
-    spk = torch.tensor([spk], device=device, dtype=torch.long) if spk >= 0 else None
+def synthesise_mel(text, text_length, n_timesteps, temperature, length_scale, spk, model_type=None):
+    if model_type is None:
+        model_type = next(iter(RADIO_OPTIONS))
+    config = RADIO_OPTIONS[model_type]
+    model, vocoder, denoiser = MODEL_MANAGER.get(config["model"], config["vocoder"])
+    is_single_speaker = config["model"] == "matcha_ljspeech"
+    spk = (
+        torch.tensor([spk], device=device, dtype=torch.long)
+        if not is_single_speaker and spk is not None and spk >= 0
+        else None
+    )
     output = model.synthesise(
         text,
         text_length,
@@ -123,32 +140,23 @@ def synthesise_mel(text, text_length, n_timesteps, temperature, length_scale, sp
 
 
 def multispeaker_example_cacher(text, n_timesteps, mel_temp, length_scale, spk):
-    global CURRENTLY_LOADED_MODEL  # pylint: disable=global-statement
-    if CURRENTLY_LOADED_MODEL != "matcha_vctk":
-        global model, vocoder, denoiser  # pylint: disable=global-statement
-        model, vocoder, denoiser = load_model("matcha_vctk", "hifigan_univ_v1")
-        CURRENTLY_LOADED_MODEL = "matcha_vctk"
-
     phones, text, text_lengths = process_text_gradio(text)
-    audio, mel_spectrogram = synthesise_mel(text, text_lengths, n_timesteps, mel_temp, length_scale, spk)
+    audio, mel_spectrogram = synthesise_mel(
+        text, text_lengths, n_timesteps, mel_temp, length_scale, spk, "Multi Speaker (VCTK)"
+    )
     return phones, audio, mel_spectrogram
 
 
 def ljspeech_example_cacher(text, n_timesteps, mel_temp, length_scale, spk=-1):
-    global CURRENTLY_LOADED_MODEL  # pylint: disable=global-statement
-    if CURRENTLY_LOADED_MODEL != "matcha_ljspeech":
-        global model, vocoder, denoiser  # pylint: disable=global-statement
-        model, vocoder, denoiser = load_model("matcha_ljspeech", "hifigan_T2_v1")
-        CURRENTLY_LOADED_MODEL = "matcha_ljspeech"
-
     phones, text, text_lengths = process_text_gradio(text)
-    audio, mel_spectrogram = synthesise_mel(text, text_lengths, n_timesteps, mel_temp, length_scale, spk)
+    audio, mel_spectrogram = synthesise_mel(
+        text, text_lengths, n_timesteps, mel_temp, length_scale, spk, "Single Speaker (LJ Speech)"
+    )
     return phones, audio, mel_spectrogram
 
 
-def main():
-    description = """# 🍵 Matcha-TTS: A fast TTS architecture with conditional flow matching
-    ### [Shivam Mehta](https://www.kth.se/profile/smehta), [Ruibo Tu](https://www.kth.se/profile/ruibo), [Jonas Beskow](https://www.kth.se/profile/beskow), [Éva Székely](https://www.kth.se/profile/szekely), and [Gustav Eje Henter](https://people.kth.se/~ghe/)
+def create_demo():
+    description = """### [Shivam Mehta](https://www.kth.se/profile/smehta), [Ruibo Tu](https://www.kth.se/profile/ruibo), [Jonas Beskow](https://www.kth.se/profile/beskow), [Éva Székely](https://www.kth.se/profile/szekely), and [Gustav Eje Henter](https://people.kth.se/~ghe/)
     We propose 🍵 Matcha-TTS, a new approach to non-autoregressive neural TTS, that uses conditional flow matching (similar to rectified flows) to speed up ODE-based speech synthesis. Our method:
 
 
@@ -160,180 +168,346 @@ def main():
 
     Check out our [demo page](https://shivammehta25.github.io/Matcha-TTS). Read our [arXiv preprint for more details](https://arxiv.org/abs/2309.03199).
     Code is available in our [GitHub repository](https://github.com/shivammehta25/Matcha-TTS), along with pre-trained models.
+    ### [▶ Watch the Matcha-TTS video on YouTube](https://www.youtube.com/watch?v=xmvJkz3bqw0)
 
-    Cached examples are available at the bottom of the page.
+    Examples are available at the bottom of the page.
     """
 
-    with gr.Blocks(title="🍵 Matcha-TTS: A fast TTS architecture with conditional flow matching") as demo:
+    # Soft's default font is Montserrat, a wide geometric display face that
+    # reads poorly for UI text at small sizes. Use Inter instead; the
+    # system fallbacks keep the app readable if Google Fonts is unreachable.
+    theme = gr.themes.Soft(
+        primary_hue="indigo",
+        neutral_hue="slate",
+        font=(
+            gr.themes.GoogleFont("Inter", weights=(400, 500, 600, 700)),
+            "ui-sans-serif",
+            "system-ui",
+            "sans-serif",
+        ),
+    )
+    css = """
+    :root {
+        --body-background-fill: #f8fafc;
+        --background-fill-primary: #ffffff;
+        --background-fill-secondary: #ffffff;
+        --block-background-fill: #ffffff;
+        --panel-background-fill: #ffffff;
+        --input-background-fill: #f8fafc;
+        --border-color-primary: #e2e8f0;
+        --body-text-color: #0f172a;
+        --body-text-color-subdued: #64748b;
+        --button-primary-background-fill: #4f46e5;
+        --button-primary-background-fill-hover: #4338ca;
+        --matcha-hero-start: #eef2ff;
+        --matcha-hero-end: #f0fdfa;
+        --matcha-hero-title: #3730a3;
+        --matcha-hero-text: #57534e;
+        --matcha-hero-border: #c7d2fe;
+        --matcha-panel-bg: #ffffff;
+        --matcha-panel-border: #e2e8f0;
+    }
+    .matcha-hero {
+        display: flex;
+        align-items: center;
+        gap: 16px;
+        padding: 24px;
+        margin-bottom: 16px;
+        border: 1px solid var(--matcha-hero-border);
+        border-radius: 20px;
+        background: linear-gradient(135deg, var(--matcha-hero-start), var(--matcha-hero-end));
+    }
+    .matcha-hero-icon { font-size: 42px; }
+    .matcha-hero h1 { color: var(--matcha-hero-title); margin: 0 0 6px; }
+    .matcha-hero p { color: var(--matcha-hero-text); margin: 0; }
+    .matcha-main-grid { flex-direction: row; gap: 16px; align-items: flex-start; }
+    .matcha-input-column, .matcha-output-column { min-width: 0; }
+    .matcha-input-column { flex: 7 1 0; }
+    .matcha-output-column { flex: 5 1 0; }
+    .matcha-output-grid { flex-direction: column; gap: 12px; align-items: stretch; }
+    .matcha-panel {
+        background: var(--matcha-panel-bg);
+        border: 1px solid var(--matcha-panel-border);
+        border-radius: 18px;
+        padding: 12px 16px 16px;
+    }
+    .matcha-panel .styler { background: transparent; }
+    .matcha-generate { width: 100%; margin-top: 12px; }
+    .matcha-about-grid { align-items: flex-start; gap: 20px; }
+    .matcha-about-info, .matcha-about-preview { min-width: 0; }
+    .matcha-about-preview { display: flex; justify-content: center; }
+    .matcha-about-preview .matcha-video { flex: 0 0 auto; }
+    .matcha-video {
+        position: relative;
+        width: 100%;
+        max-width: 720px;
+        aspect-ratio: 16 / 9;
+        margin: 12px 0;
+        border-radius: 12px;
+        background: var(--input-background-fill);
+    }
+    .matcha-video-fallback {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        color: var(--body-text-color-subdued);
+        text-align: center;
+    }
+    .matcha-video iframe {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        border: 0;
+        border-radius: 12px;
+        background: transparent;
+    }
+    @media (max-width: 900px) {
+        .matcha-main-grid { flex-direction: column; }
+        .matcha-input-column, .matcha-output-column { flex: 1 1 auto; width: 100%; }
+        .matcha-about-grid { flex-direction: column; }
+        .matcha-about-info, .matcha-about-preview { width: 100%; }
+    }
+    @media (prefers-color-scheme: dark) {
+        .matcha-hero {
+            --matcha-hero-start: #1e1b4b;
+            --matcha-hero-end: #0f172a;
+            --matcha-hero-title: #c7d2fe;
+            --matcha-hero-text: #cbd5e1;
+            --matcha-hero-border: #334155;
+        }
+        .matcha-panel {
+            --matcha-panel-bg: #1e293b;
+            --matcha-panel-border: #334155;
+        }
+    }
+    """
+
+    with gr.Blocks(title="🍵 Matcha-TTS", theme=theme, css=css) as demo:
         processed_text = gr.State(value=None)
         processed_text_len = gr.State(value=None)
 
-        with gr.Box():
-            with gr.Row():
-                gr.Markdown(description, scale=3)
-                with gr.Column():
-                    gr.Image(LOGO_URL, label="Matcha-TTS logo", height=50, width=50, scale=1, show_label=False)
-                    html = '<br><iframe width="560" height="315" src="https://www.youtube.com/embed/xmvJkz3bqw0?si=jN7ILyDsbPwJCGoa" title="YouTube video player" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen></iframe>'
-                    gr.HTML(html)
+        with gr.Group(elem_classes=["matcha-panel", "matcha-about"]):
+            with gr.Row(elem_classes=["matcha-about-grid"]):
+                with gr.Column(scale=3, elem_classes=["matcha-about-info"]):
+                    gr.HTML(
+                        """
+                        <div class="matcha-hero">
+                            <div class="matcha-hero-icon">🍵</div>
+                            <div>
+                                <h1>Matcha-TTS</h1>
+                                <p>Fast, natural speech synthesis with conditional flow matching.</p>
+                            </div>
+                        </div>
+                        """
+                    )
+                    gr.Markdown("## About Matcha-TTS")
+                    gr.Markdown(description)
+                with gr.Column(scale=2, elem_classes=["matcha-about-preview"]):
+                    gr.HTML(
+                        """
+                        <div class="matcha-video">
+                            <div class="matcha-video-fallback">
+                                <span>Video preview unavailable — use the YouTube link above.</span>
+                            </div>
+                            <iframe
+                                src="https://www.youtube.com/embed/xmvJkz3bqw0"
+                                title="Matcha-TTS YouTube video"
+                                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                                allowfullscreen
+                            ></iframe>
+                        </div>
+                        """
+                    )
+                    gr.Markdown(
+                        """
+                        ### Resources
 
-        with gr.Box():
-            radio_options = list(RADIO_OPTIONS.keys())
-            model_type = gr.Radio(
-                radio_options, value=radio_options[0], label="Choose a Model", interactive=True, container=False
+                        * [Demo page](https://shivammehta25.github.io/Matcha-TTS)
+                        * [arXiv preprint](https://arxiv.org/abs/2309.03199)
+                        * [GitHub repository](https://github.com/shivammehta25/Matcha-TTS)
+                        """
+                    )
+
+        radio_options = list(RADIO_OPTIONS.keys())
+        with gr.Row(elem_classes=["matcha-main-grid"]):
+            with gr.Column(scale=7, elem_classes=["matcha-input-column"]):
+                with gr.Group(elem_classes=["matcha-panel"]):
+                    gr.Markdown("## Create speech")
+                    text = gr.Textbox(
+                        value="",
+                        lines=4,
+                        label="Text to synthesise",
+                        placeholder="Type or paste text here...",
+                    )
+                    model_type = gr.Radio(
+                        radio_options,
+                        value=radio_options[0],
+                        label="Voice model",
+                        interactive=True,
+                        container=False,
+                    )
+                    spk_slider = gr.Slider(
+                        minimum=0,
+                        maximum=107,
+                        step=1,
+                        value=args.spk,
+                        label="Speaker ID",
+                        interactive=True,
+                    )
+                    with gr.Accordion("Generation settings", open=True):
+                        with gr.Column():
+                            n_timesteps = gr.Slider(
+                                label="Number of ODE steps",
+                                minimum=1,
+                                maximum=100,
+                                step=1,
+                                value=10,
+                                interactive=True,
+                            )
+                            length_scale = gr.Slider(
+                                label="Length scale (Speaking rate)",
+                                minimum=0.5,
+                                maximum=1.5,
+                                step=0.05,
+                                value=1.0,
+                                interactive=True,
+                            )
+                            mel_temp = gr.Slider(
+                                label="Sampling temperature",
+                                minimum=0.00,
+                                maximum=2.001,
+                                step=0.16675,
+                                value=0.667,
+                                interactive=True,
+                            )
+                    synth_btn = gr.Button("Synthesise", variant="primary", size="lg", elem_classes=["matcha-generate"])
+            with gr.Column(scale=5, elem_classes=["matcha-output-column"]):
+                with gr.Group(elem_classes=["matcha-panel", "matcha-output"], visible=False) as output_group:
+                    gr.Markdown("## Output")
+                    phonetised_text = gr.Textbox(interactive=False, label="Phonetised text", lines=1, max_lines=4)
+                    with gr.Row(elem_classes=["matcha-output-grid"]):
+                        audio = gr.Audio(interactive=False, label="Audio", scale=1)
+                        mel_spectrogram = gr.Image(interactive=False, label="mel spectrogram", height=240, scale=1)
+
+        with gr.Accordion("Examples", open=True, elem_classes=["matcha-panel"]):
+            gr.Markdown(
+                "Click an example to synthesise it with these settings. "
+                "The first click for a voice model loads that model."
             )
-
-            with gr.Row():
-                gr.Markdown("# Text Input")
-            with gr.Row():
-                text = gr.Textbox(value="", lines=2, label="Text to synthesise", scale=3)
-                spk_slider = gr.Slider(
-                    minimum=0, maximum=107, step=1, value=args.spk, label="Speaker ID", interactive=True, scale=1
+            with gr.Row(visible=False) as example_row_lj_speech:
+                gr.Examples(
+                    examples=[
+                        [
+                            "We propose Matcha-TTS, a new approach to non-autoregressive neural TTS, that uses conditional flow matching (similar to rectified flows) to speed up O D E-based speech synthesis.",
+                            50,
+                            0.677,
+                            0.95,
+                        ],
+                        [
+                            "The Secret Service believed that it was very doubtful that any President would ride regularly in a vehicle with a fixed top, even though transparent.",
+                            2,
+                            0.677,
+                            0.95,
+                        ],
+                        [
+                            "The Secret Service believed that it was very doubtful that any President would ride regularly in a vehicle with a fixed top, even though transparent.",
+                            4,
+                            0.677,
+                            0.95,
+                        ],
+                        [
+                            "The Secret Service believed that it was very doubtful that any President would ride regularly in a vehicle with a fixed top, even though transparent.",
+                            10,
+                            0.677,
+                            0.95,
+                        ],
+                        [
+                            "The Secret Service believed that it was very doubtful that any President would ride regularly in a vehicle with a fixed top, even though transparent.",
+                            50,
+                            0.677,
+                            0.95,
+                        ],
+                        [
+                            "The narrative of these events is based largely on the recollections of the participants.",
+                            10,
+                            0.677,
+                            0.95,
+                        ],
+                        [
+                            "The jury did not believe him, and the verdict was for the defendants.",
+                            10,
+                            0.677,
+                            0.95,
+                        ],
+                    ],
+                    fn=ljspeech_example_cacher,
+                    inputs=[text, n_timesteps, mel_temp, length_scale],
+                    outputs=[phonetised_text, audio, mel_spectrogram],
+                    cache_examples=True,
+                    cache_mode="lazy",
+                    examples_per_page=5,
+                    label="Single Speaker Examples",
                 )
 
-            with gr.Row():
-                gr.Markdown("### Hyper parameters")
-            with gr.Row():
-                n_timesteps = gr.Slider(
-                    label="Number of ODE steps",
-                    minimum=1,
-                    maximum=100,
-                    step=1,
-                    value=10,
-                    interactive=True,
+            with gr.Row() as example_row_multispeaker:
+                gr.Examples(
+                    examples=[
+                        [
+                            "Hello everyone! I am speaker 0 and I am here to tell you that Matcha-TTS is amazing!",
+                            10,
+                            0.677,
+                            0.85,
+                            0,
+                        ],
+                        [
+                            "Hello everyone! I am speaker 16 and I am here to tell you that Matcha-TTS is amazing!",
+                            10,
+                            0.677,
+                            0.85,
+                            16,
+                        ],
+                        [
+                            "Hello everyone! I am speaker 44 and I am here to tell you that Matcha-TTS is amazing!",
+                            50,
+                            0.677,
+                            0.85,
+                            44,
+                        ],
+                        [
+                            "Hello everyone! I am speaker 45 and I am here to tell you that Matcha-TTS is amazing!",
+                            50,
+                            0.677,
+                            0.85,
+                            45,
+                        ],
+                        [
+                            "Hello everyone! I am speaker 58 and I am here to tell you that Matcha-TTS is amazing!",
+                            4,
+                            0.677,
+                            0.85,
+                            58,
+                        ],
+                    ],
+                    fn=multispeaker_example_cacher,
+                    inputs=[text, n_timesteps, mel_temp, length_scale, spk_slider],
+                    outputs=[phonetised_text, audio, mel_spectrogram],
+                    cache_examples=True,
+                    cache_mode="lazy",
+                    examples_per_page=5,
+                    label="Multi Speaker Examples",
                 )
-                length_scale = gr.Slider(
-                    label="Length scale (Speaking rate)",
-                    minimum=0.5,
-                    maximum=1.5,
-                    step=0.05,
-                    value=1.0,
-                    interactive=True,
-                )
-                mel_temp = gr.Slider(
-                    label="Sampling temperature",
-                    minimum=0.00,
-                    maximum=2.001,
-                    step=0.16675,
-                    value=0.667,
-                    interactive=True,
-                )
-
-                synth_btn = gr.Button("Synthesise")
-
-        with gr.Box():
-            with gr.Row():
-                gr.Markdown("### Phonetised text")
-                phonetised_text = gr.Textbox(interactive=False, scale=10, label="Phonetised text")
-
-        with gr.Box():
-            with gr.Row():
-                mel_spectrogram = gr.Image(interactive=False, label="mel spectrogram")
-
-                # with gr.Row():
-                audio = gr.Audio(interactive=False, label="Audio")
-
-        with gr.Row(visible=False) as example_row_lj_speech:
-            examples = gr.Examples(  # pylint: disable=unused-variable
-                examples=[
-                    [
-                        "We propose Matcha-TTS, a new approach to non-autoregressive neural TTS, that uses conditional flow matching (similar to rectified flows) to speed up O D E-based speech synthesis.",
-                        50,
-                        0.677,
-                        0.95,
-                    ],
-                    [
-                        "The Secret Service believed that it was very doubtful that any President would ride regularly in a vehicle with a fixed top, even though transparent.",
-                        2,
-                        0.677,
-                        0.95,
-                    ],
-                    [
-                        "The Secret Service believed that it was very doubtful that any President would ride regularly in a vehicle with a fixed top, even though transparent.",
-                        4,
-                        0.677,
-                        0.95,
-                    ],
-                    [
-                        "The Secret Service believed that it was very doubtful that any President would ride regularly in a vehicle with a fixed top, even though transparent.",
-                        10,
-                        0.677,
-                        0.95,
-                    ],
-                    [
-                        "The Secret Service believed that it was very doubtful that any President would ride regularly in a vehicle with a fixed top, even though transparent.",
-                        50,
-                        0.677,
-                        0.95,
-                    ],
-                    [
-                        "The narrative of these events is based largely on the recollections of the participants.",
-                        10,
-                        0.677,
-                        0.95,
-                    ],
-                    [
-                        "The jury did not believe him, and the verdict was for the defendants.",
-                        10,
-                        0.677,
-                        0.95,
-                    ],
-                ],
-                fn=ljspeech_example_cacher,
-                inputs=[text, n_timesteps, mel_temp, length_scale],
-                outputs=[phonetised_text, audio, mel_spectrogram],
-                cache_examples=True,
-            )
-
-        with gr.Row() as example_row_multispeaker:
-            multi_speaker_examples = gr.Examples(  # pylint: disable=unused-variable
-                examples=[
-                    [
-                        "Hello everyone! I am speaker 0 and I am here to tell you that Matcha-TTS is amazing!",
-                        10,
-                        0.677,
-                        0.85,
-                        0,
-                    ],
-                    [
-                        "Hello everyone! I am speaker 16 and I am here to tell you that Matcha-TTS is amazing!",
-                        10,
-                        0.677,
-                        0.85,
-                        16,
-                    ],
-                    [
-                        "Hello everyone! I am speaker 44 and I am here to tell you that Matcha-TTS is amazing!",
-                        50,
-                        0.677,
-                        0.85,
-                        44,
-                    ],
-                    [
-                        "Hello everyone! I am speaker 45 and I am here to tell you that Matcha-TTS is amazing!",
-                        50,
-                        0.677,
-                        0.85,
-                        45,
-                    ],
-                    [
-                        "Hello everyone! I am speaker 58 and I am here to tell you that Matcha-TTS is amazing!",
-                        4,
-                        0.677,
-                        0.85,
-                        58,
-                    ],
-                ],
-                fn=multispeaker_example_cacher,
-                inputs=[text, n_timesteps, mel_temp, length_scale, spk_slider],
-                outputs=[phonetised_text, audio, mel_spectrogram],
-                cache_examples=True,
-                label="Multi Speaker Examples",
-            )
 
         model_type.change(lambda x: gr.update(interactive=False), inputs=[synth_btn], outputs=[synth_btn]).then(
             load_model_ui,
             inputs=[model_type, text],
             outputs=[text, synth_btn, spk_slider, example_row_lj_speech, example_row_multispeaker, length_scale],
+        ).then(
+            fn=lambda: gr.update(visible=False),
+            outputs=output_group,
         )
 
         synth_btn.click(
@@ -346,11 +520,32 @@ def main():
             queue=True,
         ).then(
             fn=synthesise_mel,
-            inputs=[processed_text, processed_text_len, n_timesteps, mel_temp, length_scale, spk_slider],
+            inputs=[
+                processed_text,
+                processed_text_len,
+                n_timesteps,
+                mel_temp,
+                length_scale,
+                spk_slider,
+                model_type,
+            ],
             outputs=[audio, mel_spectrogram],
+        ).then(
+            fn=lambda: gr.update(visible=True),
+            outputs=output_group,
         )
 
-        demo.queue().launch(share=True)
+        return demo.queue()
+
+
+def main():
+    demo = create_demo()
+    share = os.environ.get("MATCHA_SHARE", "").lower() in {"1", "true", "yes"}
+    demo.launch(
+        share=share,
+        server_name=os.environ.get("MATCHA_HOST", "0.0.0.0"),
+        server_port=int(os.environ.get("PORT", "7860")),
+    )
 
 
 if __name__ == "__main__":

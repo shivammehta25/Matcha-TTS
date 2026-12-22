@@ -160,5 +160,6 @@ matcha/utils/monotonic_align/core.c
 generator_v1
 g_02500000
 gradio_cached_examples/
+.gradio/
 synth_output/
 /data

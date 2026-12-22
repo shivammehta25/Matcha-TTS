@@ -1,3 +1,15 @@
+---
+title: Matcha TTS
+emoji: 🍵
+colorFrom: yellow
+colorTo: green
+sdk: gradio
+sdk_version: 5.50.0
+app_file: app.py
+pinned: false
+license: mit
+---
+
 <div align="center">
 
 # 🍵 Matcha-TTS: A fast TTS architecture with conditional flow matching
@@ -5,8 +17,8 @@
 ### [Shivam Mehta](https://www.kth.se/profile/smehta), [Ruibo Tu](https://www.kth.se/profile/ruibo), [Jonas Beskow](https://www.kth.se/profile/beskow), [Éva Székely](https://www.kth.se/profile/szekely), and [Gustav Eje Henter](https://people.kth.se/~ghe/)
 
 [![python](https://img.shields.io/badge/-Python_3.10-blue?logo=python&logoColor=white)](https://www.python.org/downloads/release/python-3100/)
-[![pytorch](https://img.shields.io/badge/PyTorch_2.0+-ee4c2c?logo=pytorch&logoColor=white)](https://pytorch.org/get-started/locally/)
-[![lightning](https://img.shields.io/badge/-Lightning_2.0+-792ee5?logo=pytorchlightning&logoColor=white)](https://pytorchlightning.ai/)
+[![pytorch](https://img.shields.io/badge/PyTorch_2.2+-ee4c2c?logo=pytorch&logoColor=white)](https://pytorch.org/get-started/locally/)
+[![lightning](https://img.shields.io/badge/-Lightning_2.2+-792ee5?logo=pytorchlightning&logoColor=white)](https://pytorchlightning.ai/)
 [![hydra](https://img.shields.io/badge/Config-Hydra_1.3-89b8cd)](https://hydra.cc/)
 [![black](https://img.shields.io/badge/Code%20Style-Black-black.svg?labelColor=gray)](https://black.readthedocs.io/en/stable/)
 [![isort](https://img.shields.io/badge/%20imports-isort-%231674b1?style=flat&labelColor=ef8336)](https://pycqa.github.io/isort/)
@@ -73,6 +85,38 @@ matcha-tts-app
 ```
 
 or open `synthesis.ipynb` on jupyter notebook
+
+### Gradio app
+
+The app loads a model and vocoder only when they are first needed. This keeps startup light and allows the LJ Speech and VCTK model pairs to be switched without downloading both at import time.
+
+```bash
+# Local server; no public share tunnel is created by default
+MATCHA_HOST=127.0.0.1 PORT=7860 matcha-tts-app
+
+# Or use the defaults (0.0.0.0:7860)
+matcha-tts-app
+```
+
+### Hugging Face Space
+
+This branch includes a root `app.py` and Gradio Space metadata. To deploy it, upload the contents of `dev/update` to a Gradio Space and test the build before replacing an existing Space. The app reads `PORT` (default `7860`) and `MATCHA_HOST` (default `0.0.0.0`).
+
+`MATCHA_HOME` can override the model cache location. Set `MATCHA_SHARE=true` only if you explicitly want a public Gradio share tunnel. Checkpoints contain serialized configuration objects and should only be loaded from trusted sources.
+
+### Synthesis benchmark
+
+The benchmark uses a fixed seed and synchronizes CUDA before and after each measurement. It records model/vocoder latency, RTF, output finiteness, and deterministic output hashes. Existing result files are not overwritten.
+
+```bash
+python benchmarks/benchmark_synthesis.py \
+  --checkpoint /path/to/matcha_ljspeech.ckpt \
+  --vocoder /path/to/hifigan_T2_v1 \
+  --device cuda \
+  --output logs/benchmark_after.json
+```
+
+See [the benchmark notes](benchmarks/README.md) for the DGX Spark before/after comparison.
 
 ### CLI Arguments
 

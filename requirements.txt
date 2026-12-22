@@ -1,8 +1,9 @@
 # --------- pytorch --------- #
-torch>=2.0.0
-torchvision>=0.15.0
-lightning>=2.0.0
-torchmetrics>=0.11.4
+torch>=2.2.0,<3
+torchvision>=0.17.0,<1
+torchaudio>=2.2.0,<3
+lightning>=2.2.0,<3
+torchmetrics>=0.11.4,<2
 
 # --------- hydra --------- #
 hydra-core==1.3.2
@@ -24,21 +25,21 @@ pytest          # tests
 # sh            # for running bash commands in some tests (linux/macos only)
 phonemizer      # phonemization of text
 tensorboard
-librosa
-Cython
-numpy
+librosa>=0.10.0,<1
+Cython>=3.0
+numpy>=1.26,<2
 einops
 inflect
 Unidecode
-scipy
-torchaudio
-matplotlib
+scipy>=1.11.0,<2
+matplotlib>=3.8
 pandas
 conformer==0.3.2
-diffusers # developed using version ==0.25.0
+diffusers>=0.35,<1
 notebook
 ipywidgets
-gradio==3.43.2
+gradio==5.50.0
 gdown
 wget
 seaborn
+soundfile>=0.12

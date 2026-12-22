@@ -1,5 +1,6 @@
 import argparse
 import datetime as dt
+import inspect
 import os
 import warnings
 from pathlib import Path
@@ -13,6 +14,7 @@ from matcha.hifigan.config import v1
 from matcha.hifigan.denoiser import Denoiser
 from matcha.hifigan.env import AttrDict
 from matcha.hifigan.models import Generator as HiFiGAN
+from matcha.hifigan.xutils import convert_legacy_norm_state_dict
 from matcha.models.matcha_tts import MatchaTTS
 from matcha.text import sequence_to_text, text_to_sequence
 from matcha.utils.utils import assert_model_downloaded, get_user_data_dir, intersperse
@@ -70,11 +72,11 @@ def get_texts(args):
 
 def assert_required_models_available(args):
     save_dir = get_user_data_dir()
-    if not hasattr(args, "checkpoint_path") and args.checkpoint_path is None:
-        model_path = args.checkpoint_path
-    else:
+    if args.checkpoint_path is None:
         model_path = save_dir / f"{args.model}.ckpt"
         assert_model_downloaded(model_path, MATCHA_URLS[args.model])
+    else:
+        model_path = args.checkpoint_path
 
     vocoder_path = save_dir / f"{args.vocoder}"
     assert_model_downloaded(vocoder_path, VOCODER_URLS[args.vocoder])
@@ -84,7 +86,9 @@ def assert_required_models_available(args):
 def load_hifigan(checkpoint_path, device):
     h = AttrDict(v1)
     hifigan = HiFiGAN(h).to(device)
-    hifigan.load_state_dict(torch.load(checkpoint_path, map_location=device)["generator"])
+    checkpoint = torch.load(checkpoint_path, map_location=device, weights_only=False)
+    generator_state = convert_legacy_norm_state_dict(checkpoint["generator"])
+    hifigan.load_state_dict(generator_state)
     _ = hifigan.eval()
     hifigan.remove_weight_norm()
     return hifigan
@@ -106,8 +110,12 @@ def load_vocoder(vocoder_name, checkpoint_path, device):
 
 
 def load_matcha(model_name, checkpoint_path, device):
+    """Load a trusted Matcha checkpoint."""
     print(f"[!] Loading {model_name}!")
-    model = MatchaTTS.load_from_checkpoint(checkpoint_path, map_location=device)
+    load_kwargs = {"map_location": device}
+    if "weights_only" in inspect.signature(MatchaTTS.load_from_checkpoint).parameters:
+        load_kwargs["weights_only"] = False
+    model = MatchaTTS.load_from_checkpoint(checkpoint_path, **load_kwargs)
     _ = model.eval()
 
     print(f"[+] {model_name} loaded!")
