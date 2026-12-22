@@ -172,27 +172,48 @@ def create_demo():
     Cached examples are available at the bottom of the page.
     """
 
-    theme = gr.themes.Soft(primary_hue="orange", neutral_hue="stone")
+    theme = gr.themes.Soft(primary_hue="indigo", neutral_hue="slate")
     css = """
+    :root {
+        --body-background-fill: #f8fafc;
+        --background-fill-primary: #ffffff;
+        --background-fill-secondary: #ffffff;
+        --block-background-fill: #ffffff;
+        --panel-background-fill: #ffffff;
+        --input-background-fill: #f8fafc;
+        --border-color-primary: #e2e8f0;
+        --body-text-color: #0f172a;
+        --body-text-color-subdued: #64748b;
+        --button-primary-background-fill: #4f46e5;
+        --button-primary-background-fill-hover: #4338ca;
+    }
+    .matcha-shell { max-width: 1080px; margin: 0 auto; }
     .matcha-hero {
         display: flex;
         align-items: center;
         gap: 16px;
         padding: 24px;
         margin-bottom: 16px;
-        border: 1px solid #fed7aa;
+        border: 1px solid #c7d2fe;
         border-radius: 20px;
-        background: linear-gradient(135deg, #fff7ed, #ecfdf5);
+        background: linear-gradient(135deg, #eef2ff, #f0fdfa);
     }
     .matcha-hero-icon { font-size: 42px; }
-    .matcha-hero h1 { color: #9a3412; margin: 0 0 6px; }
+    .matcha-hero h1 { color: #3730a3; margin: 0 0 6px; }
     .matcha-hero p { color: #57534e; margin: 0; }
-    .matcha-panel { border-radius: 16px; }
+    .matcha-main-grid { flex-direction: column; gap: 16px; }
+    .matcha-input-column, .matcha-output-column { width: 100%; min-width: 0; }
+    .matcha-output-grid { flex-direction: column; gap: 12px; }
+    .matcha-panel {
+        background: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-radius: 18px;
+    }
+    .matcha-panel .styler { background: transparent; }
     .matcha-generate { width: 100%; margin-top: 12px; }
-    .matcha-output { min-height: 320px; }
     """
 
-    with gr.Blocks(title="🍵 Matcha-TTS", theme=theme, css=css) as demo:
+    with gr.Blocks(title="🍵 Matcha-TTS", theme=theme, css=css, elem_classes=["matcha-shell"]) as demo:
         processed_text = gr.State(value=None)
         processed_text_len = gr.State(value=None)
 
@@ -211,8 +232,8 @@ def create_demo():
             gr.Markdown(description)
 
         radio_options = list(RADIO_OPTIONS.keys())
-        with gr.Row():
-            with gr.Column(scale=7):
+        with gr.Row(elem_classes=["matcha-main-grid"]):
+            with gr.Column(scale=7, elem_classes=["matcha-input-column"]):
                 with gr.Group(elem_classes=["matcha-panel"]):
                     gr.Markdown("## Create speech")
                     text = gr.Textbox(
@@ -236,7 +257,7 @@ def create_demo():
                         label="Speaker ID",
                         interactive=True,
                     )
-                    with gr.Accordion("Generation settings", open=True):
+                    with gr.Accordion("Generation settings", open=False):
                         with gr.Column():
                             n_timesteps = gr.Slider(
                                 label="Number of ODE steps",
@@ -265,13 +286,13 @@ def create_demo():
                     synth_btn = gr.Button(
                         "Synthesise", variant="primary", size="lg", elem_classes=["matcha-generate"]
                     )
-            with gr.Column(scale=5):
-                with gr.Group(elem_classes=["matcha-panel", "matcha-output"]):
+            with gr.Column(scale=5, elem_classes=["matcha-output-column"]):
+                with gr.Group(elem_classes=["matcha-panel", "matcha-output"], visible=False) as output_group:
                     gr.Markdown("## Output")
                     phonetised_text = gr.Textbox(interactive=False, label="Phonetised text")
-                    with gr.Row():
-                        mel_spectrogram = gr.Image(interactive=False, label="mel spectrogram")
+                    with gr.Row(elem_classes=["matcha-output-grid"]):
                         audio = gr.Audio(interactive=False, label="Audio")
+                        mel_spectrogram = gr.Image(interactive=False, label="mel spectrogram", height=240)
 
         gr.Markdown("## Examples")
         with gr.Row(visible=False, elem_classes=["matcha-panel"]) as example_row_lj_speech:
@@ -325,6 +346,7 @@ def create_demo():
                 outputs=[phonetised_text, audio, mel_spectrogram],
                 cache_examples=True,
                 cache_mode="lazy",
+                examples_per_page=1,
                 label="Single Speaker Examples",
             )
 
@@ -372,6 +394,7 @@ def create_demo():
                 outputs=[phonetised_text, audio, mel_spectrogram],
                 cache_examples=True,
                 cache_mode="lazy",
+                examples_per_page=1,
                 label="Multi Speaker Examples",
             )
 
@@ -379,6 +402,9 @@ def create_demo():
             load_model_ui,
             inputs=[model_type, text],
             outputs=[text, synth_btn, spk_slider, example_row_lj_speech, example_row_multispeaker, length_scale],
+        ).then(
+            fn=lambda: gr.update(visible=False),
+            outputs=output_group,
         )
 
         synth_btn.click(
@@ -401,6 +427,9 @@ def create_demo():
                 model_type,
             ],
             outputs=[audio, mel_spectrogram],
+        ).then(
+            fn=lambda: gr.update(visible=True),
+            outputs=output_group,
         )
 
         return demo.queue()
