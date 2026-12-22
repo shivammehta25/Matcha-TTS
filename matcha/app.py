@@ -217,6 +217,34 @@ def create_demo():
     }
     .matcha-panel .styler { background: transparent; }
     .matcha-generate { width: 100%; margin-top: 12px; }
+    .matcha-video {
+        position: relative;
+        width: 100%;
+        max-width: 720px;
+        aspect-ratio: 16 / 9;
+        margin: 12px 0;
+        border-radius: 12px;
+        background: var(--input-background-fill);
+    }
+    .matcha-video-fallback {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        color: var(--body-text-color-subdued);
+        text-align: center;
+    }
+    .matcha-video iframe {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        border: 0;
+        border-radius: 12px;
+        background: transparent;
+    }
     @media (prefers-color-scheme: dark) {
         .matcha-hero {
             --matcha-hero-start: #1e1b4b;
@@ -250,6 +278,21 @@ def create_demo():
         with gr.Group(elem_classes=["matcha-panel"]):
             gr.Markdown("## About Matcha-TTS")
             gr.Markdown(description)
+            gr.HTML(
+                """
+                <div class="matcha-video">
+                    <div class="matcha-video-fallback">
+                        <span>Video preview unavailable — use the YouTube link above.</span>
+                    </div>
+                    <iframe
+                        src="https://www.youtube.com/embed/xmvJkz3bqw0"
+                        title="Matcha-TTS YouTube video"
+                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                        allowfullscreen
+                    ></iframe>
+                </div>
+                """
+            )
 
         radio_options = list(RADIO_OPTIONS.keys())
         with gr.Row(elem_classes=["matcha-main-grid"]):
