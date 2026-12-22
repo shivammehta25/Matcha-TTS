@@ -1,3 +1,15 @@
+---
+title: Matcha TTS
+emoji: 🍵
+colorFrom: yellow
+colorTo: green
+sdk: gradio
+sdk_version: 5.50.0
+app_file: app.py
+pinned: false
+license: mit
+---
+
 <div align="center">
 
 # 🍵 Matcha-TTS: A fast TTS architecture with conditional flow matching
@@ -85,6 +97,10 @@ MATCHA_HOST=127.0.0.1 PORT=7860 matcha-tts-app
 # Or use the defaults (0.0.0.0:7860)
 matcha-tts-app
 ```
+
+### Hugging Face Space
+
+This branch includes a root `app.py` and Gradio Space metadata. To deploy it, upload the contents of `dev/update` to a Gradio Space and test the build before replacing an existing Space. The app reads `PORT` (default `7860`) and `MATCHA_HOST` (default `0.0.0.0`).
 
 `MATCHA_HOME` can override the model cache location. Set `MATCHA_SHARE=true` only if you explicitly want a public Gradio share tunnel. Checkpoints contain serialized configuration objects and should only be loaded from trusted sources.
 

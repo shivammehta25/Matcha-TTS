@@ -38,7 +38,7 @@ conformer==0.3.2
 diffusers>=0.35,<1
 notebook
 ipywidgets
-gradio>=5.50,<6.0
+gradio==5.50.0
 gdown
 wget
 seaborn
