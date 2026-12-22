@@ -2,6 +2,7 @@ import argparse
 import datetime as dt
 import os
 import warnings
+from dataclasses import dataclass
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -27,11 +28,52 @@ VOCODER_URLS = {
     "hifigan_univ_v1": "https://github.com/shivammehta25/Matcha-TTS-checkpoints/releases/download/v1.0/g_02500000",  # Old url: https://drive.google.com/file/d/1qpgI41wNXFcH-iKq1Y42JlBC9j0je8PW/view?usp=drive_link
 }
 
-MULTISPEAKER_MODEL = {
-    "matcha_vctk": {"vocoder": "hifigan_univ_v1", "speaking_rate": 0.85, "spk": 0, "spk_range": (0, 107)}
+DEFAULT_CUSTOM_VOCODER = "hifigan_univ_v1"
+
+
+@dataclass(frozen=True)
+class ModelSpec:
+    """Defaults for a pretrained Matcha model and its paired vocoder."""
+
+    matcha: str
+    vocoder: str
+    speaking_rate: float
+    spk_range: tuple[int, int] | None
+    default_spk: int | None
+
+    @property
+    def model(self) -> str:
+        return self.matcha
+
+
+MODEL_SPECS: dict[str, ModelSpec] = {
+    "matcha_vctk": ModelSpec(
+        matcha="matcha_vctk",
+        vocoder="hifigan_univ_v1",
+        speaking_rate=0.85,
+        spk_range=(0, 107),
+        default_spk=0,
+    ),
+    "matcha_ljspeech": ModelSpec(
+        matcha="matcha_ljspeech",
+        vocoder="hifigan_T2_v1",
+        speaking_rate=0.95,
+        spk_range=None,
+        default_spk=None,
+    ),
 }
 
-SINGLESPEAKER_MODEL = {"matcha_ljspeech": {"vocoder": "hifigan_T2_v1", "speaking_rate": 0.95, "spk": None}}
+MODEL_LABELS: dict[str, str] = {
+    "matcha_vctk": "Multi Speaker (VCTK)",
+    "matcha_ljspeech": "Single Speaker (LJ Speech)",
+}
+
+
+def get_model_spec(model_name: str) -> ModelSpec:
+    try:
+        return MODEL_SPECS[model_name]
+    except KeyError:
+        raise ValueError(f"Unknown pretrained model: {model_name!r}. Expected one of {sorted(MODEL_SPECS)}.") from None
 
 
 def plot_spectrogram_to_numpy(spectrogram, filename):
@@ -71,14 +113,20 @@ def get_texts(args):
 def assert_required_models_available(args):
     save_dir = get_user_data_dir()
     if args.checkpoint_path is None:
-        model_path = save_dir / f"{args.model}.ckpt"
-        assert_model_downloaded(model_path, MATCHA_URLS[args.model])
+        spec = get_model_spec(args.model)
+        matcha_path = save_dir / f"{spec.matcha}.ckpt"
+        assert_model_downloaded(matcha_path, MATCHA_URLS[spec.matcha])
+        vocoder_name = args.vocoder if args.vocoder is not None else spec.vocoder
     else:
-        model_path = args.checkpoint_path
+        matcha_path = args.checkpoint_path
+        vocoder_name = args.vocoder
 
-    vocoder_path = save_dir / f"{args.vocoder}"
-    assert_model_downloaded(vocoder_path, VOCODER_URLS[args.vocoder])
-    return {"matcha": model_path, "vocoder": vocoder_path}
+    paths = {"matcha": matcha_path}
+    if vocoder_name is not None:
+        vocoder_path = save_dir / vocoder_name
+        assert_model_downloaded(vocoder_path, VOCODER_URLS[vocoder_name])
+        paths["vocoder"] = vocoder_path
+    return paths
 
 
 def load_hifigan(checkpoint_path, device):
@@ -143,17 +191,18 @@ def validate_args(args):
     assert args.steps > 0, "Number of ODE steps must be greater than 0"
 
     if args.checkpoint_path is None:
-        # When using pretrained models
-        if args.model in SINGLESPEAKER_MODEL:
-            args = validate_args_for_single_speaker_model(args)
-
-        if args.model in MULTISPEAKER_MODEL:
-            args = validate_args_for_multispeaker_model(args)
+        # When using a pretrained model, resolve its spec and apply its defaults.
+        args = _apply_model_spec(args, get_model_spec(args.model))
     else:
         # When using a custom model
-        if args.vocoder != "hifigan_univ_v1":
-            warn_ = "[-] Using custom model checkpoint! I would suggest passing --vocoder hifigan_univ_v1, unless the custom model is trained on LJ Speech."
-            warnings.warn(warn_, UserWarning)
+        if args.vocoder != DEFAULT_CUSTOM_VOCODER:
+            warnings.warn(
+                "[-] Using custom model checkpoint! I would suggest passing --vocoder hifigan_univ_v1, "
+                "unless the custom model is trained on LJ Speech.",
+                UserWarning,
+            )
+        if args.vocoder is None:
+            args.vocoder = DEFAULT_CUSTOM_VOCODER
         if args.speaking_rate is None:
             args.speaking_rate = 1.0
 
@@ -164,46 +213,31 @@ def validate_args(args):
     return args
 
 
-def validate_args_for_multispeaker_model(args):
+def _apply_model_spec(args, spec: ModelSpec):
     if args.vocoder is not None:
-        if args.vocoder != MULTISPEAKER_MODEL[args.model]["vocoder"]:
-            warn_ = f"[-] Using {args.model} model! I would suggest passing --vocoder {MULTISPEAKER_MODEL[args.model]['vocoder']}"
-            warnings.warn(warn_, UserWarning)
+        if args.vocoder != spec.vocoder:
+            warnings.warn(
+                f"[-] Using {spec.matcha} model! I would suggest passing --vocoder {spec.vocoder}",
+                UserWarning,
+            )
     else:
-        args.vocoder = MULTISPEAKER_MODEL[args.model]["vocoder"]
+        args.vocoder = spec.vocoder
 
     if args.speaking_rate is None:
-        args.speaking_rate = MULTISPEAKER_MODEL[args.model]["speaking_rate"]
+        args.speaking_rate = spec.speaking_rate
 
-    spk_range = MULTISPEAKER_MODEL[args.model]["spk_range"]
-    if args.spk is not None:
-        assert (
-            args.spk >= spk_range[0] and args.spk <= spk_range[-1]
-        ), f"Speaker ID must be between {spk_range} for this model."
+    if spec.spk_range is None:
+        if args.spk is not None:
+            warnings.warn(f"[-] Ignoring speaker id {args.spk} for {spec.matcha}", UserWarning)
+            args.spk = spec.default_spk
     else:
-        available_spk_id = MULTISPEAKER_MODEL[args.model]["spk"]
-        warn_ = f"[!] Speaker ID not provided! Using speaker ID {available_spk_id}"
-        warnings.warn(warn_, UserWarning)
-        args.spk = available_spk_id
-
-    return args
-
-
-def validate_args_for_single_speaker_model(args):
-    if args.vocoder is not None:
-        if args.vocoder != SINGLESPEAKER_MODEL[args.model]["vocoder"]:
-            warn_ = f"[-] Using {args.model} model! I would suggest passing --vocoder {SINGLESPEAKER_MODEL[args.model]['vocoder']}"
-            warnings.warn(warn_, UserWarning)
-    else:
-        args.vocoder = SINGLESPEAKER_MODEL[args.model]["vocoder"]
-
-    if args.speaking_rate is None:
-        args.speaking_rate = SINGLESPEAKER_MODEL[args.model]["speaking_rate"]
-
-    if args.spk != SINGLESPEAKER_MODEL[args.model]["spk"]:
-        warn_ = f"[-] Ignoring speaker id {args.spk} for {args.model}"
-        warnings.warn(warn_, UserWarning)
-        args.spk = SINGLESPEAKER_MODEL[args.model]["spk"]
+        if args.spk is not None:
+            assert (
+                spec.spk_range[0] <= args.spk <= spec.spk_range[-1]
+            ), f"Speaker ID must be between {spec.spk_range} for this model."
+        else:
+            warnings.warn(f"[!] Speaker ID not provided! Using speaker ID {spec.default_spk}", UserWarning)
+            args.spk = spec.default_spk
 
     return args
 
@@ -218,7 +252,7 @@ def cli():
         type=str,
         default="matcha_ljspeech",
         help="Model to use",
-        choices=MATCHA_URLS.keys(),
+        choices=tuple(MODEL_SPECS),
     )
 
     parser.add_argument(
@@ -278,7 +312,6 @@ def cli():
 
     if args.checkpoint_path is not None:
         print(f"[🍵] Loading custom model from {args.checkpoint_path}")
-        paths["matcha"] = args.checkpoint_path
         args.model = "custom_model"
 
     model = load_matcha(args.model, paths["matcha"], device)

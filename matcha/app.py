@@ -10,7 +10,10 @@ import torch
 
 from matcha.cli import (
     MATCHA_URLS,
+    MODEL_LABELS,
+    MODEL_SPECS,
     VOCODER_URLS,
+    ModelSpec,
     assert_model_downloaded,
     get_device,
     load_matcha,
@@ -22,11 +25,13 @@ from matcha.utils.utils import get_user_data_dir, plot_tensor
 
 LOCATION = Path(get_user_data_dir())
 
+_DEFAULT_SPEC = next(iter(MODEL_SPECS.values()))
+
 args = Namespace(
     cpu=False,
-    model="matcha_vctk",
-    vocoder="hifigan_univ_v1",
-    spk=0,
+    model=_DEFAULT_SPEC.matcha,
+    vocoder=_DEFAULT_SPEC.vocoder,
+    spk=_DEFAULT_SPEC.default_spk,
 )
 
 
@@ -38,16 +43,7 @@ def VOCODER_LOC(x):
     return LOCATION / f"{x}"
 
 
-RADIO_OPTIONS = {
-    "Multi Speaker (VCTK)": {
-        "model": "matcha_vctk",
-        "vocoder": "hifigan_univ_v1",
-    },
-    "Single Speaker (LJ Speech)": {
-        "model": "matcha_ljspeech",
-        "vocoder": "hifigan_T2_v1",
-    },
-}
+RADIO_OPTIONS: dict[str, ModelSpec] = {MODEL_LABELS[name]: spec for name, spec in MODEL_SPECS.items()}
 
 device = get_device(args)
 
@@ -83,18 +79,22 @@ def load_model(model_name, vocoder_name):
 
 
 def load_model_ui(model_type, textbox):
-    model_name = RADIO_OPTIONS[model_type]["model"]
+    spec = RADIO_OPTIONS[model_type]
 
-    if model_name == "matcha_ljspeech":
-        spk_slider = gr.update(visible=False, value=0)
+    if spec.spk_range is None:
+        spk_slider = gr.update(visible=False, value=spec.default_spk)
         single_speaker_examples = gr.update(visible=True)
         multi_speaker_examples = gr.update(visible=False)
-        length_scale = gr.update(value=0.95)
     else:
-        spk_slider = gr.update(visible=True, value=0)
+        spk_slider = gr.update(
+            visible=True,
+            value=spec.default_spk,
+            minimum=spec.spk_range[0],
+            maximum=spec.spk_range[-1],
+        )
         single_speaker_examples = gr.update(visible=False)
         multi_speaker_examples = gr.update(visible=True)
-        length_scale = gr.update(value=0.85)
+    length_scale = gr.update(value=spec.speaking_rate)
 
     return (
         textbox,
@@ -116,12 +116,11 @@ def process_text_gradio(text):
 def synthesise_mel(text, text_length, n_timesteps, temperature, length_scale, spk, model_type=None):
     if model_type is None:
         model_type = next(iter(RADIO_OPTIONS))
-    config = RADIO_OPTIONS[model_type]
-    model, vocoder, denoiser = MODEL_MANAGER.get(config["model"], config["vocoder"])
-    is_single_speaker = config["model"] == "matcha_ljspeech"
+    spec = RADIO_OPTIONS[model_type]
+    model, vocoder, denoiser = MODEL_MANAGER.get(spec.matcha, spec.vocoder)
     spk = (
         torch.tensor([spk], device=device, dtype=torch.long)
-        if not is_single_speaker and spk is not None and spk >= 0
+        if spec.spk_range is not None and spk is not None and spk >= 0
         else None
     )
     output = model.synthesise(
@@ -147,10 +146,10 @@ def multispeaker_example_cacher(text, n_timesteps, mel_temp, length_scale, spk):
     return phones, audio, mel_spectrogram
 
 
-def ljspeech_example_cacher(text, n_timesteps, mel_temp, length_scale, spk=-1):
+def ljspeech_example_cacher(text, n_timesteps, mel_temp, length_scale):
     phones, text, text_lengths = process_text_gradio(text)
     audio, mel_spectrogram = synthesise_mel(
-        text, text_lengths, n_timesteps, mel_temp, length_scale, spk, "Single Speaker (LJ Speech)"
+        text, text_lengths, n_timesteps, mel_temp, length_scale, None, "Single Speaker (LJ Speech)"
     )
     return phones, audio, mel_spectrogram
 
@@ -350,11 +349,13 @@ def create_demo():
                         interactive=True,
                         container=False,
                     )
+                    default_spec = next(iter(RADIO_OPTIONS.values()))
+                    assert default_spec.spk_range is not None
                     spk_slider = gr.Slider(
-                        minimum=0,
-                        maximum=107,
+                        minimum=default_spec.spk_range[0],
+                        maximum=default_spec.spk_range[-1],
                         step=1,
-                        value=args.spk,
+                        value=default_spec.default_spk,
                         label="Speaker ID",
                         interactive=True,
                     )
@@ -393,6 +394,8 @@ def create_demo():
                         audio = gr.Audio(interactive=False, label="Audio", scale=1)
                         mel_spectrogram = gr.Image(interactive=False, label="mel spectrogram", height=240, scale=1)
 
+        lj_spec = MODEL_SPECS["matcha_ljspeech"]
+        multi_spec = MODEL_SPECS["matcha_vctk"]
         with gr.Accordion("Examples", open=True, elem_classes=["matcha-panel"]):
             gr.Markdown(
                 "Click an example to synthesise it with these settings. "
@@ -405,43 +408,43 @@ def create_demo():
                             "We propose Matcha-TTS, a new approach to non-autoregressive neural TTS, that uses conditional flow matching (similar to rectified flows) to speed up O D E-based speech synthesis.",
                             50,
                             0.677,
-                            0.95,
+                            lj_spec.speaking_rate,
                         ],
                         [
                             "The Secret Service believed that it was very doubtful that any President would ride regularly in a vehicle with a fixed top, even though transparent.",
                             2,
                             0.677,
-                            0.95,
+                            lj_spec.speaking_rate,
                         ],
                         [
                             "The Secret Service believed that it was very doubtful that any President would ride regularly in a vehicle with a fixed top, even though transparent.",
                             4,
                             0.677,
-                            0.95,
+                            lj_spec.speaking_rate,
                         ],
                         [
                             "The Secret Service believed that it was very doubtful that any President would ride regularly in a vehicle with a fixed top, even though transparent.",
                             10,
                             0.677,
-                            0.95,
+                            lj_spec.speaking_rate,
                         ],
                         [
                             "The Secret Service believed that it was very doubtful that any President would ride regularly in a vehicle with a fixed top, even though transparent.",
                             50,
                             0.677,
-                            0.95,
+                            lj_spec.speaking_rate,
                         ],
                         [
                             "The narrative of these events is based largely on the recollections of the participants.",
                             10,
                             0.677,
-                            0.95,
+                            lj_spec.speaking_rate,
                         ],
                         [
                             "The jury did not believe him, and the verdict was for the defendants.",
                             10,
                             0.677,
-                            0.95,
+                            lj_spec.speaking_rate,
                         ],
                     ],
                     fn=ljspeech_example_cacher,
@@ -460,35 +463,35 @@ def create_demo():
                             "Hello everyone! I am speaker 0 and I am here to tell you that Matcha-TTS is amazing!",
                             10,
                             0.677,
-                            0.85,
+                            multi_spec.speaking_rate,
                             0,
                         ],
                         [
                             "Hello everyone! I am speaker 16 and I am here to tell you that Matcha-TTS is amazing!",
                             10,
                             0.677,
-                            0.85,
+                            multi_spec.speaking_rate,
                             16,
                         ],
                         [
                             "Hello everyone! I am speaker 44 and I am here to tell you that Matcha-TTS is amazing!",
                             50,
                             0.677,
-                            0.85,
+                            multi_spec.speaking_rate,
                             44,
                         ],
                         [
                             "Hello everyone! I am speaker 45 and I am here to tell you that Matcha-TTS is amazing!",
                             50,
                             0.677,
-                            0.85,
+                            multi_spec.speaking_rate,
                             45,
                         ],
                         [
                             "Hello everyone! I am speaker 58 and I am here to tell you that Matcha-TTS is amazing!",
                             4,
                             0.677,
-                            0.85,
+                            multi_spec.speaking_rate,
                             58,
                         ],
                     ],

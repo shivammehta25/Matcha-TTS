@@ -1,12 +1,12 @@
 import os
 import sys
+import tempfile
 import warnings
 from importlib.util import find_spec
 from math import ceil
 from pathlib import Path
 from typing import Any, Callable, Dict, Tuple
 
-import gdown
 import matplotlib.pyplot as plt
 import numpy as np
 import torch
@@ -205,18 +205,28 @@ def get_user_data_dir(appname="matcha_tts"):
     return final_path
 
 
-def assert_model_downloaded(checkpoint_path, url, use_wget=True):
-    if Path(checkpoint_path).exists():
+def assert_model_downloaded(checkpoint_path, url):
+    dest = Path(checkpoint_path)
+    if dest.is_file() and dest.stat().st_size > 0:
         log.debug(f"[+] Model already present at {checkpoint_path}!")
         print(f"[+] Model already present at {checkpoint_path}!")
         return
     log.info(f"[-] Model not found at {checkpoint_path}! Will download it")
     print(f"[-] Model not found at {checkpoint_path}! Will download it")
-    checkpoint_path = str(checkpoint_path)
-    if not use_wget:
-        gdown.download(url=url, output=checkpoint_path, quiet=False, fuzzy=True)
-    else:
-        wget.download(url=url, out=checkpoint_path)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    # Reserve a unique temp name, then remove it: wget.download() moves
+    # its own temp file onto `out` verbatim, but renames the target if
+    # `out` already exists.
+    fd, tmp_name = tempfile.mkstemp(dir=dest.parent, prefix=dest.name + ".", suffix=".part")
+    os.close(fd)
+    os.unlink(tmp_name)
+    tmp_path = Path(tmp_name)
+    try:
+        wget.download(url=url, out=str(tmp_path))
+        os.replace(tmp_path, dest)
+    except BaseException:
+        tmp_path.unlink(missing_ok=True)
+        raise
 
 
 def get_phoneme_durations(durations, phones):

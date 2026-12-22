@@ -46,45 +46,28 @@ def duration_loss(logw, logw_, lengths):
     return loss
 
 
+def _to_vector(value, ref_tensor):
+    if isinstance(value, (int, float)):
+        return torch.tensor(value, dtype=ref_tensor.dtype, device=ref_tensor.device).unsqueeze(-1)
+    if isinstance(value, torch.Tensor):
+        vector = value.to(device=ref_tensor.device, dtype=ref_tensor.dtype)
+    elif isinstance(value, np.ndarray):
+        vector = torch.from_numpy(value).to(device=ref_tensor.device, dtype=ref_tensor.dtype)
+    elif isinstance(value, list):
+        vector = torch.tensor(value, dtype=ref_tensor.dtype, device=ref_tensor.device)
+    else:
+        raise TypeError(
+            f"Unsupported type for mu/std: {type(value).__name__!r}. "
+            "Expected int, float, list, numpy.ndarray, or torch.Tensor."
+        )
+    if vector.ndim <= 1:
+        vector = vector.unsqueeze(-1)
+    return vector
+
+
 def normalize(data, mu, std):
-    if not isinstance(mu, (float, int)):
-        if isinstance(mu, list):
-            mu = torch.tensor(mu, dtype=data.dtype, device=data.device)
-        elif isinstance(mu, torch.Tensor):
-            mu = mu.to(data.device)
-        elif isinstance(mu, np.ndarray):
-            mu = torch.from_numpy(mu).to(data.device)
-        mu = mu.unsqueeze(-1)
-
-    if not isinstance(std, (float, int)):
-        if isinstance(std, list):
-            std = torch.tensor(std, dtype=data.dtype, device=data.device)
-        elif isinstance(std, torch.Tensor):
-            std = std.to(data.device)
-        elif isinstance(std, np.ndarray):
-            std = torch.from_numpy(std).to(data.device)
-        std = std.unsqueeze(-1)
-
-    return (data - mu) / std
+    return (data - _to_vector(mu, data)) / _to_vector(std, data)
 
 
 def denormalize(data, mu, std):
-    if not isinstance(mu, float):
-        if isinstance(mu, list):
-            mu = torch.tensor(mu, dtype=data.dtype, device=data.device)
-        elif isinstance(mu, torch.Tensor):
-            mu = mu.to(data.device)
-        elif isinstance(mu, np.ndarray):
-            mu = torch.from_numpy(mu).to(data.device)
-        mu = mu.unsqueeze(-1)
-
-    if not isinstance(std, float):
-        if isinstance(std, list):
-            std = torch.tensor(std, dtype=data.dtype, device=data.device)
-        elif isinstance(std, torch.Tensor):
-            std = std.to(data.device)
-        elif isinstance(std, np.ndarray):
-            std = torch.from_numpy(std).to(data.device)
-        std = std.unsqueeze(-1)
-
-    return data * std + mu
+    return data * _to_vector(std, data) + _to_vector(mu, data)
