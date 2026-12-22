@@ -313,109 +313,110 @@ def create_demo():
                         audio = gr.Audio(interactive=False, label="Audio")
                         mel_spectrogram = gr.Image(interactive=False, label="mel spectrogram", height=240)
 
-        gr.Markdown("## Examples")
-        with gr.Row(visible=False, elem_classes=["matcha-panel"]) as example_row_lj_speech:
-            gr.Examples(
-                examples=[
-                    [
-                        "We propose Matcha-TTS, a new approach to non-autoregressive neural TTS, that uses conditional flow matching (similar to rectified flows) to speed up O D E-based speech synthesis.",
-                        50,
-                        0.677,
-                        0.95,
+        with gr.Accordion("Examples", open=False, elem_classes=["matcha-panel"]):
+            gr.Markdown("Select an example to load its text and settings.")
+            with gr.Row(visible=False) as example_row_lj_speech:
+                gr.Examples(
+                    examples=[
+                        [
+                            "We propose Matcha-TTS, a new approach to non-autoregressive neural TTS, that uses conditional flow matching (similar to rectified flows) to speed up O D E-based speech synthesis.",
+                            50,
+                            0.677,
+                            0.95,
+                        ],
+                        [
+                            "The Secret Service believed that it was very doubtful that any President would ride regularly in a vehicle with a fixed top, even though transparent.",
+                            2,
+                            0.677,
+                            0.95,
+                        ],
+                        [
+                            "The Secret Service believed that it was very doubtful that any President would ride regularly in a vehicle with a fixed top, even though transparent.",
+                            4,
+                            0.677,
+                            0.95,
+                        ],
+                        [
+                            "The Secret Service believed that it was very doubtful that any President would ride regularly in a vehicle with a fixed top, even though transparent.",
+                            10,
+                            0.677,
+                            0.95,
+                        ],
+                        [
+                            "The Secret Service believed that it was very doubtful that any President would ride regularly in a vehicle with a fixed top, even though transparent.",
+                            50,
+                            0.677,
+                            0.95,
+                        ],
+                        [
+                            "The narrative of these events is based largely on the recollections of the participants.",
+                            10,
+                            0.677,
+                            0.95,
+                        ],
+                        [
+                            "The jury did not believe him, and the verdict was for the defendants.",
+                            10,
+                            0.677,
+                            0.95,
+                        ],
                     ],
-                    [
-                        "The Secret Service believed that it was very doubtful that any President would ride regularly in a vehicle with a fixed top, even though transparent.",
-                        2,
-                        0.677,
-                        0.95,
-                    ],
-                    [
-                        "The Secret Service believed that it was very doubtful that any President would ride regularly in a vehicle with a fixed top, even though transparent.",
-                        4,
-                        0.677,
-                        0.95,
-                    ],
-                    [
-                        "The Secret Service believed that it was very doubtful that any President would ride regularly in a vehicle with a fixed top, even though transparent.",
-                        10,
-                        0.677,
-                        0.95,
-                    ],
-                    [
-                        "The Secret Service believed that it was very doubtful that any President would ride regularly in a vehicle with a fixed top, even though transparent.",
-                        50,
-                        0.677,
-                        0.95,
-                    ],
-                    [
-                        "The narrative of these events is based largely on the recollections of the participants.",
-                        10,
-                        0.677,
-                        0.95,
-                    ],
-                    [
-                        "The jury did not believe him, and the verdict was for the defendants.",
-                        10,
-                        0.677,
-                        0.95,
-                    ],
-                ],
-                fn=ljspeech_example_cacher,
-                inputs=[text, n_timesteps, mel_temp, length_scale],
-                outputs=[phonetised_text, audio, mel_spectrogram],
-                cache_examples=True,
-                cache_mode="lazy",
-                examples_per_page=1,
-                label="Single Speaker Examples",
-            )
+                    fn=ljspeech_example_cacher,
+                    inputs=[text, n_timesteps, mel_temp, length_scale],
+                    outputs=[phonetised_text, audio, mel_spectrogram],
+                    cache_examples=True,
+                    cache_mode="lazy",
+                    examples_per_page=5,
+                    label="Single Speaker Examples",
+                )
 
-        with gr.Row(elem_classes=["matcha-panel"]) as example_row_multispeaker:
-            gr.Examples(
-                examples=[
-                    [
-                        "Hello everyone! I am speaker 0 and I am here to tell you that Matcha-TTS is amazing!",
-                        10,
-                        0.677,
-                        0.85,
-                        0,
+            with gr.Row() as example_row_multispeaker:
+                gr.Examples(
+                    examples=[
+                        [
+                            "Hello everyone! I am speaker 0 and I am here to tell you that Matcha-TTS is amazing!",
+                            10,
+                            0.677,
+                            0.85,
+                            0,
+                        ],
+                        [
+                            "Hello everyone! I am speaker 16 and I am here to tell you that Matcha-TTS is amazing!",
+                            10,
+                            0.677,
+                            0.85,
+                            16,
+                        ],
+                        [
+                            "Hello everyone! I am speaker 44 and I am here to tell you that Matcha-TTS is amazing!",
+                            50,
+                            0.677,
+                            0.85,
+                            44,
+                        ],
+                        [
+                            "Hello everyone! I am speaker 45 and I am here to tell you that Matcha-TTS is amazing!",
+                            50,
+                            0.677,
+                            0.85,
+                            45,
+                        ],
+                        [
+                            "Hello everyone! I am speaker 58 and I am here to tell you that Matcha-TTS is amazing!",
+                            4,
+                            0.677,
+                            0.85,
+                            58,
+                        ],
                     ],
-                    [
-                        "Hello everyone! I am speaker 16 and I am here to tell you that Matcha-TTS is amazing!",
-                        10,
-                        0.677,
-                        0.85,
-                        16,
-                    ],
-                    [
-                        "Hello everyone! I am speaker 44 and I am here to tell you that Matcha-TTS is amazing!",
-                        50,
-                        0.677,
-                        0.85,
-                        44,
-                    ],
-                    [
-                        "Hello everyone! I am speaker 45 and I am here to tell you that Matcha-TTS is amazing!",
-                        50,
-                        0.677,
-                        0.85,
-                        45,
-                    ],
-                    [
-                        "Hello everyone! I am speaker 58 and I am here to tell you that Matcha-TTS is amazing!",
-                        4,
-                        0.677,
-                        0.85,
-                        58,
-                    ],
-                ],
-                fn=multispeaker_example_cacher,
-                inputs=[text, n_timesteps, mel_temp, length_scale, spk_slider],
-                outputs=[phonetised_text, audio, mel_spectrogram],
-                cache_examples=True,
-                cache_mode="lazy",
-                examples_per_page=1,
-                label="Multi Speaker Examples",
-            )
+                    fn=multispeaker_example_cacher,
+                    inputs=[text, n_timesteps, mel_temp, length_scale, spk_slider],
+                    outputs=[phonetised_text, audio, mel_spectrogram],
+                    cache_examples=True,
+                    cache_mode="lazy",
+                    examples_per_page=5,
+                    label="Multi Speaker Examples",
+                )
 
         model_type.change(lambda x: gr.update(interactive=False), inputs=[synth_btn], outputs=[synth_btn]).then(
             load_model_ui,
