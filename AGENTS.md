@@ -72,9 +72,6 @@ MATCHA_HOME="$PWD/.cache" MATCHA_HOST=127.0.0.1 PORT=7860 .venv/bin/python app.p
 MATCHA_HOME="$PWD/.cache" .venv/bin/python -m matcha.cli \
     --text "Matcha T T S is fast." --steps 10 --output_folder /tmp/matcha_out
 
-# Tests
-.venv/bin/python -m pytest tests/test_modernization.py -q
-
 # Hydra config sanity check only (composes the config; does not train)
 .venv/bin/python -m matcha.train --cfg job
 
@@ -133,18 +130,16 @@ Installed entry points: `matcha-tts` (CLI), `matcha-tts-app` (Gradio),
   widths, and in light and dark mode. The theme and custom CSS are in
   `create_demo()`.
 
-## Testing and verification
+## Verification
 
-- Run `.venv/bin/python -m pytest tests/test_modernization.py -q` after
-  any change. The suite covers norm conversion, the mel spectrogram,
-  lazy model loading, and demo construction. Parts of it mock model
-  loading, so also exercise a real checkpoint end to end (CLI or app)
-  when touching `matcha/cli.py`, `matcha/hifigan/`, or dependencies.
 - The benchmark uses a fixed seed and synchronises CUDA around each
   measurement; it refuses to overwrite an existing `--output` file.
   See `benchmarks/README.md` for the recorded baseline.
 - Hydra training requires a dataset and is not part of routine checks;
   use `--cfg job` to validate configuration only.
+- When touching `matcha/cli.py`, `matcha/hifigan/`, or dependencies,
+  exercise a real checkpoint end to end (CLI or app) rather than
+  relying on imports alone.
 
 ## Design principles
 
