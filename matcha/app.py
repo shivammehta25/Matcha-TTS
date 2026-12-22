@@ -186,34 +186,53 @@ def create_demo():
         --body-text-color-subdued: #64748b;
         --button-primary-background-fill: #4f46e5;
         --button-primary-background-fill-hover: #4338ca;
+        --matcha-hero-start: #eef2ff;
+        --matcha-hero-end: #f0fdfa;
+        --matcha-hero-title: #3730a3;
+        --matcha-hero-text: #57534e;
+        --matcha-hero-border: #c7d2fe;
+        --matcha-panel-bg: #ffffff;
+        --matcha-panel-border: #e2e8f0;
     }
-    .matcha-shell { max-width: 1080px; margin: 0 auto; }
     .matcha-hero {
         display: flex;
         align-items: center;
         gap: 16px;
         padding: 24px;
         margin-bottom: 16px;
-        border: 1px solid #c7d2fe;
+        border: 1px solid var(--matcha-hero-border);
         border-radius: 20px;
-        background: linear-gradient(135deg, #eef2ff, #f0fdfa);
+        background: linear-gradient(135deg, var(--matcha-hero-start), var(--matcha-hero-end));
     }
     .matcha-hero-icon { font-size: 42px; }
-    .matcha-hero h1 { color: #3730a3; margin: 0 0 6px; }
-    .matcha-hero p { color: #57534e; margin: 0; }
+    .matcha-hero h1 { color: var(--matcha-hero-title); margin: 0 0 6px; }
+    .matcha-hero p { color: var(--matcha-hero-text); margin: 0; }
     .matcha-main-grid { flex-direction: column; gap: 16px; }
     .matcha-input-column, .matcha-output-column { width: 100%; min-width: 0; }
     .matcha-output-grid { flex-direction: column; gap: 12px; }
     .matcha-panel {
-        background: #ffffff;
-        border: 1px solid #e2e8f0;
+        background: var(--matcha-panel-bg);
+        border: 1px solid var(--matcha-panel-border);
         border-radius: 18px;
     }
     .matcha-panel .styler { background: transparent; }
     .matcha-generate { width: 100%; margin-top: 12px; }
+    @media (prefers-color-scheme: dark) {
+        .matcha-hero {
+            --matcha-hero-start: #1e1b4b;
+            --matcha-hero-end: #0f172a;
+            --matcha-hero-title: #c7d2fe;
+            --matcha-hero-text: #cbd5e1;
+            --matcha-hero-border: #334155;
+        }
+        .matcha-panel {
+            --matcha-panel-bg: #1e293b;
+            --matcha-panel-border: #334155;
+        }
+    }
     """
 
-    with gr.Blocks(title="🍵 Matcha-TTS", theme=theme, css=css, elem_classes=["matcha-shell"]) as demo:
+    with gr.Blocks(title="🍵 Matcha-TTS", theme=theme, css=css) as demo:
         processed_text = gr.State(value=None)
         processed_text_len = gr.State(value=None)
 
