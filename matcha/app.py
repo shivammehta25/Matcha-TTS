@@ -86,7 +86,6 @@ def load_model_ui(model_type, textbox):
     model_name = RADIO_OPTIONS[model_type]["model"]
 
     if model_name == "matcha_ljspeech":
-        # Gradio validates hidden slider values too, so keep this within its range.
         spk_slider = gr.update(visible=False, value=0)
         single_speaker_examples = gr.update(visible=True)
         multi_speaker_examples = gr.update(visible=False)
