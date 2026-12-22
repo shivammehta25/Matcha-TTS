@@ -217,6 +217,9 @@ def create_demo():
     }
     .matcha-panel .styler { background: transparent; }
     .matcha-generate { width: 100%; margin-top: 12px; }
+    .matcha-about-grid { align-items: flex-start; gap: 20px; }
+    .matcha-about-info, .matcha-about-preview { min-width: 0; }
+    .matcha-about-preview { display: flex; justify-content: center; }
     .matcha-video {
         position: relative;
         width: 100%;
@@ -245,6 +248,10 @@ def create_demo():
         border-radius: 12px;
         background: transparent;
     }
+    @media (max-width: 800px) {
+        .matcha-about-grid { flex-direction: column; }
+        .matcha-about-info, .matcha-about-preview { width: 100%; }
+    }
     @media (prefers-color-scheme: dark) {
         .matcha-hero {
             --matcha-hero-start: #1e1b4b;
@@ -264,35 +271,38 @@ def create_demo():
         processed_text = gr.State(value=None)
         processed_text_len = gr.State(value=None)
 
-        gr.HTML(
-            """
-            <div class="matcha-hero">
-                <div class="matcha-hero-icon">🍵</div>
-                <div>
-                    <h1>Matcha-TTS</h1>
-                    <p>Fast, natural speech synthesis with conditional flow matching.</p>
-                </div>
-            </div>
-            """
-        )
-        with gr.Group(elem_classes=["matcha-panel"]):
-            gr.Markdown("## About Matcha-TTS")
-            gr.Markdown(description)
-            gr.HTML(
-                """
-                <div class="matcha-video">
-                    <div class="matcha-video-fallback">
-                        <span>Video preview unavailable — use the YouTube link above.</span>
-                    </div>
-                    <iframe
-                        src="https://www.youtube.com/embed/xmvJkz3bqw0"
-                        title="Matcha-TTS YouTube video"
-                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-                        allowfullscreen
-                    ></iframe>
-                </div>
-                """
-            )
+        with gr.Group(elem_classes=["matcha-panel", "matcha-about"]):
+            with gr.Row(elem_classes=["matcha-about-grid"]):
+                with gr.Column(scale=3, elem_classes=["matcha-about-info"]):
+                    gr.HTML(
+                        """
+                        <div class="matcha-hero">
+                            <div class="matcha-hero-icon">🍵</div>
+                            <div>
+                                <h1>Matcha-TTS</h1>
+                                <p>Fast, natural speech synthesis with conditional flow matching.</p>
+                            </div>
+                        </div>
+                        """
+                    )
+                    gr.Markdown("## About Matcha-TTS")
+                    gr.Markdown(description)
+                with gr.Column(scale=2, elem_classes=["matcha-about-preview"]):
+                    gr.HTML(
+                        """
+                        <div class="matcha-video">
+                            <div class="matcha-video-fallback">
+                                <span>Video preview unavailable — use the YouTube link above.</span>
+                            </div>
+                            <iframe
+                                src="https://www.youtube.com/embed/xmvJkz3bqw0"
+                                title="Matcha-TTS YouTube video"
+                                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                                allowfullscreen
+                            ></iframe>
+                        </div>
+                        """
+                    )
 
         radio_options = list(RADIO_OPTIONS.keys())
         with gr.Row(elem_classes=["matcha-main-grid"]):
