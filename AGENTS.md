@@ -139,6 +139,13 @@ Installed entry points: `matcha-tts` (CLI), `matcha-tts-app` (Gradio),
   exercise a real checkpoint end to end (CLI or app) rather than
   relying on imports alone.
 
+## Publishing
+
+- **Always ask before pushing anything to the internet** — GitHub
+  (`git push`, PR creation) or Hugging Face (`hf upload`, Space
+  updates, repo creation). Do the work locally, verify it, and report
+  what is ready; do not push until the owner confirms.
+
 ## Design principles
 
 - **Code is the source of truth.** If this file and the code disagree,
