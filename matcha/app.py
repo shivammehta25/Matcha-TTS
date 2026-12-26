@@ -1,11 +1,17 @@
 import os
 import tempfile
 import threading
+import time
 from argparse import Namespace
 
 import gradio as gr
+import matplotlib
 import soundfile as sf
 import torch
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt  # noqa: E402
+import numpy as np  # noqa: E402
 
 from matcha.cli import (
     MODEL_LABELS,
@@ -17,7 +23,7 @@ from matcha.cli import (
     process_text,
     to_waveform,
 )
-from matcha.utils.utils import plot_tensor
+from matcha.utils.utils import plot_tensor, save_figure_to_numpy
 
 _DEFAULT_SPEC = next(iter(MODEL_SPECS.values()))
 
@@ -88,6 +94,47 @@ def load_model_ui(model_type, textbox):
     )
 
 
+RTF_PLACEHOLDER = "⚡ RTF will appear here…"
+PHONES_PLACEHOLDER = "Phonetised text will appear here…"
+
+
+def placeholder_mel():
+    fig, ax = plt.subplots(figsize=(12, 3))
+    ax.imshow(
+        np.full((80, 160), 0.9),
+        aspect="auto",
+        origin="lower",
+        interpolation="none",
+        cmap="gray",
+        vmin=0,
+        vmax=1,
+        extent=(0, 1, 0, 80),
+    )
+    ax.set_xlim(0, 1)
+    ax.set_ylim(0, 80)
+    ax.set_xticks([])
+    ax.set_yticks([])
+    ax.text(
+        0.5,
+        0.5,
+        "Mel spectrogram will appear here",
+        ha="center",
+        va="center",
+        color="#334155",
+        fontsize=14,
+        transform=ax.transAxes,
+        bbox={"facecolor": "white", "edgecolor": "none", "alpha": 0.85, "pad": 4},
+    )
+    fig.tight_layout()
+    data = save_figure_to_numpy(fig)
+    plt.close(fig)
+    return data
+
+
+def reset_outputs():
+    return "", None, placeholder_mel(), RTF_PLACEHOLDER
+
+
 @torch.inference_mode()
 def process_text_gradio(text):
     output = process_text(1, text, device)
@@ -105,6 +152,9 @@ def synthesise_mel(text, text_length, n_timesteps, temperature, length_scale, sp
         if spec.spk_range is not None and spk is not None and spk >= 0
         else None
     )
+    if device.type == "cuda":
+        torch.cuda.synchronize()
+    start = time.perf_counter()
     output = model.synthesise(
         text,
         text_length,
@@ -114,26 +164,32 @@ def synthesise_mel(text, text_length, n_timesteps, temperature, length_scale, sp
         length_scale=length_scale,
     )
     output["waveform"] = to_waveform(output["mel"], vocoder, denoiser)
+    if device.type == "cuda":
+        torch.cuda.synchronize()
+    elapsed = time.perf_counter() - start
+    duration = output["waveform"].numel() / 22050
+    rtf = elapsed / duration if duration > 0 else float("nan")
+    rtf_text = f"⚡ RTF **{rtf:.3f}×** — {duration:.1f} s of audio generated in {elapsed:.2f} s"
     with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as fp:
         sf.write(fp.name, output["waveform"], 22050, "PCM_24")
 
-    return fp.name, plot_tensor(output["mel"].squeeze().cpu().numpy())
+    return fp.name, plot_tensor(output["mel"].squeeze().cpu().numpy()), rtf_text
 
 
 def multispeaker_example_cacher(text, n_timesteps, mel_temp, length_scale, spk):
     phones, text, text_lengths = process_text_gradio(text)
-    audio, mel_spectrogram = synthesise_mel(
+    audio, mel_spectrogram, rtf_text = synthesise_mel(
         text, text_lengths, n_timesteps, mel_temp, length_scale, spk, "Multi Speaker (VCTK)"
     )
-    return phones, audio, mel_spectrogram
+    return phones, audio, mel_spectrogram, rtf_text
 
 
 def ljspeech_example_cacher(text, n_timesteps, mel_temp, length_scale):
     phones, text, text_lengths = process_text_gradio(text)
-    audio, mel_spectrogram = synthesise_mel(
+    audio, mel_spectrogram, rtf_text = synthesise_mel(
         text, text_lengths, n_timesteps, mel_temp, length_scale, None, "Single Speaker (LJ Speech)"
     )
-    return phones, audio, mel_spectrogram
+    return phones, audio, mel_spectrogram, rtf_text
 
 
 def create_demo():
@@ -369,12 +425,25 @@ def create_demo():
                             )
                     synth_btn = gr.Button("Synthesise", variant="primary", size="lg", elem_classes=["matcha-generate"])
             with gr.Column(scale=5, elem_classes=["matcha-output-column"]):
-                with gr.Group(elem_classes=["matcha-panel", "matcha-output"], visible=False) as output_group:
+                with gr.Group(elem_classes=["matcha-panel", "matcha-output"]):
                     gr.Markdown("## Output")
-                    phonetised_text = gr.Textbox(interactive=False, label="Phonetised text", lines=1, max_lines=4)
+                    phonetised_text = gr.Textbox(
+                        interactive=False,
+                        label="Phonetised text",
+                        lines=1,
+                        max_lines=4,
+                        placeholder=PHONES_PLACEHOLDER,
+                    )
+                    rtf_display = gr.Markdown(RTF_PLACEHOLDER)
                     with gr.Row(elem_classes=["matcha-output-grid"]):
                         audio = gr.Audio(interactive=False, label="Audio", scale=1)
-                        mel_spectrogram = gr.Image(interactive=False, label="mel spectrogram", height=240, scale=1)
+                        mel_spectrogram = gr.Image(
+                            interactive=False,
+                            label="mel spectrogram",
+                            height=240,
+                            scale=1,
+                            value=placeholder_mel(),
+                        )
 
         lj_spec = MODEL_SPECS["matcha_ljspeech"]
         multi_spec = MODEL_SPECS["matcha_vctk"]
@@ -431,7 +500,7 @@ def create_demo():
                     ],
                     fn=ljspeech_example_cacher,
                     inputs=[text, n_timesteps, mel_temp, length_scale],
-                    outputs=[phonetised_text, audio, mel_spectrogram],
+                    outputs=[phonetised_text, audio, mel_spectrogram, rtf_display],
                     cache_examples=True,
                     cache_mode="lazy",
                     examples_per_page=5,
@@ -479,7 +548,7 @@ def create_demo():
                     ],
                     fn=multispeaker_example_cacher,
                     inputs=[text, n_timesteps, mel_temp, length_scale, spk_slider],
-                    outputs=[phonetised_text, audio, mel_spectrogram],
+                    outputs=[phonetised_text, audio, mel_spectrogram, rtf_display],
                     cache_examples=True,
                     cache_mode="lazy",
                     examples_per_page=5,
@@ -491,8 +560,8 @@ def create_demo():
             inputs=[model_type, text],
             outputs=[text, synth_btn, spk_slider, example_row_lj_speech, example_row_multispeaker, length_scale],
         ).then(
-            fn=lambda: gr.update(visible=False),
-            outputs=output_group,
+            fn=reset_outputs,
+            outputs=[phonetised_text, audio, mel_spectrogram, rtf_display],
         )
 
         synth_btn.click(
@@ -514,10 +583,7 @@ def create_demo():
                 spk_slider,
                 model_type,
             ],
-            outputs=[audio, mel_spectrogram],
-        ).then(
-            fn=lambda: gr.update(visible=True),
-            outputs=output_group,
+            outputs=[audio, mel_spectrogram, rtf_display],
         )
 
         return demo.queue()
