@@ -503,7 +503,7 @@ def create_demo():
                     outputs=[phonetised_text, audio, mel_spectrogram, rtf_display],
                     cache_examples=True,
                     cache_mode="lazy",
-                    examples_per_page=5,
+                    examples_per_page=100,
                     label="Single Speaker Examples",
                 )
 
@@ -551,7 +551,7 @@ def create_demo():
                     outputs=[phonetised_text, audio, mel_spectrogram, rtf_display],
                     cache_examples=True,
                     cache_mode="lazy",
-                    examples_per_page=5,
+                    examples_per_page=100,
                     label="Multi Speaker Examples",
                 )
 
